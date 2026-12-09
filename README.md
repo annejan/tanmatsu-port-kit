@@ -103,7 +103,7 @@ it had.
 Add the kit as a submodule and point ESP-IDF at its components:
 
 ```
-git submodule add <url>/tanmatsu-port-kit port-kit
+git submodule add https://github.com/annejan/tanmatsu-port-kit port-kit
 ```
 
 ```cmake
@@ -121,7 +121,7 @@ You can also pin each component by commit in `main/idf_component.yml`:
 
 ```yaml
   tpk_display:
-    git: <url>/tanmatsu-port-kit.git
+    git: https://github.com/annejan/tanmatsu-port-kit.git
     path: components/tpk_display
     version: <commit>
 ```
