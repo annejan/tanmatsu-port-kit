@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "Tanmatsu port kit: tick profiler (tpk_profiler, GPL-3.0-or-later)"
+
+config TPK_PROFILER_TASK_NAME
+    string "Name of the sampling task"
+    default "tpk-profiler"
+
+endmenu

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: BSD-2-Clause
+menu "Tanmatsu port kit: audio output (tpk_audio)"
+
+config TPK_AUDIO_SAMPLE_RATE
+    int "Codec sample rate, in Hz"
+    default 44100
+    help
+        44100 unless the engine has one fixed rate (the SNES DSP: 32000).
+
+config TPK_AUDIO_BLOCK_FRAMES
+    int "Stereo frames the task asks the mixer for at a time"
+    default 512
+
+config TPK_AUDIO_TASK_NAME
+    string "Name of the audio task"
+    default "tpk-audio"
+
+config TPK_AUDIO_TASK_CORE
+    int "Core of the audio task"
+    range 0 1
+    default 1
+
+config TPK_AUDIO_TASK_PRIORITY
+    int "Priority of the audio task"
+    default 10
+
+config TPK_AUDIO_TASK_STACK
+    int "Stack of the audio task, in bytes"
+    default 12288
+    help
+        4096 for a small mixer, 12288 with libADLMIDI or stb_vorbis, 16384 with
+        the engine's own mixer and decoders. The fill callback runs on it.
+
+endmenu

@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: BSD-2-Clause
+description: "Tanmatsu port kit: log to the SD card through a writer task (BSD-2-Clause)"
+license: "BSD-2-Clause"
+dependencies:
+  idf: ">=6.0"

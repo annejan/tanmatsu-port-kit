@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: BSD-2-Clause
+menu "Tanmatsu port kit: SD log (tpk_sdlog)"
+
+config TPK_SDLOG_RING_KB
+    int "Ring buffer, in KB (PSRAM)"
+    default 32
+
+config TPK_SDLOG_TASK_NAME
+    string "Name of the writer task"
+    default "tpk-sdlog"
+
+config TPK_SDLOG_TASK_CORE
+    int "Core of the writer task"
+    range 0 1
+    default 1
+
+config TPK_SDLOG_TASK_PRIORITY
+    int "Priority of the writer task"
+    default 3
+
+endmenu

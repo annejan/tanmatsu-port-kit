@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: display (tpk_display)"
+
+config TPK_DISPLAY_REFRESH_SIGNAL
+    bool "Flip on the panel's refresh signal"
+    default y
+    help
+        Wrap esp_lcd_dpi_panel_register_event_callbacks so that the BSP's
+        callbacks stay and the driver's on_refresh_done frees the old
+        framebuffer. Without it every flip waits TPK_DISPLAY_FLIP_SETTLE_US.
+        On the badge this took DevilutionX from 33-34 to 40-41 fps at 640x480.
+        Needs CONFIG_LCD_DSI_ISR_IRAM_SAFE (the callbacks are in IRAM).
+
+config TPK_DISPLAY_FLIP_SETTLE_US
+    int "Fixed wait after a flip, in microseconds"
+    default 16800
+    help
+        One 60 Hz refresh and a little more. Used when there is no refresh
+        signal, or when it does not come in TPK_DISPLAY_FLIP_SIGNAL_MS.
+
+config TPK_DISPLAY_FLIP_SIGNAL_MS
+    int "Longest wait for the refresh signal, in milliseconds"
+    default 100
+
+config TPK_DISPLAY_TASK_NAME
+    string "Name of the present task"
+    default "tpk-present"
+
+config TPK_DISPLAY_TASK_CORE
+    int "Core of the present task"
+    range 0 1
+    default 1
+
+config TPK_DISPLAY_TASK_PRIORITY
+    int "Priority of the present task"
+    default 8
+
+config TPK_DISPLAY_TASK_STACK
+    int "Stack of the present task, in bytes"
+    default 4096
+
+endmenu

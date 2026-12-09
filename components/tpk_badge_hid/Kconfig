@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: USB HID (tpk_badge_hid)"
+
+config TPK_BADGE_HID_NO_NAVIGATION
+    bool "No navigation events from mice and gamepads"
+    default y
+    help
+        Mice and gamepads send no navigation events into the BSP input queue.
+        The game reads them from badge_hid_take_state(). Turn this off only
+        when the game navigates its menus with the BSP's navigation events
+        from a USB pad and has a task that drains the queue.
+
+endmenu

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: PPA scale and rotate into the panel's framebuffers, flip on the refresh signal (MIT)"
+license: "MIT"
+dependencies:
+  idf: ">=6.0"
+  badgeteam/badge-bsp: "^2.0.3"

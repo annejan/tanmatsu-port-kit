@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "Tanmatsu port kit: crash record and stall detector (tpk_crashlog, GPL-3.0-or-later)"
+
+config TPK_CRASHLOG
+    bool "Crash record and stall detector"
+    default y
+    help
+        Wrap esp_panic_handler: the record goes to RTC memory, the next run
+        reports it and goes to the launcher, and a second crash before the
+        report clears the app slot, so a crash at start-up cannot loop. Keep
+        it on in release builds. Without it, call
+        tpk_crashlog_previous_reset_crashed() first thing in app_main().
+        Needs CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT or
+        CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT, not PANIC_PRINT_HALT.
+
+config TPK_CRASHLOG_STALL_SECONDS
+    int "Seconds without progress that count as a stall"
+    depends on TPK_CRASHLOG
+    default 30
+
+config TPK_CRASHLOG_STALL_TASKS
+    int "Tasks kept in a stall record"
+    depends on TPK_CRASHLOG
+    default 16
+    help
+        Each takes 284 bytes of RTC memory.
+
+config TPK_CRASHLOG_STALL_PSRAM_CODE
+    bool "Count addresses in the first 4 MB of PSRAM as code in a stall"
+    depends on TPK_CRASHLOG
+    default n
+    help
+        Only for an app that loads code into PSRAM (ScummVM's plugins).
+        Otherwise this range holds data pointers only.
+
+config TPK_CRASHLOG_WATCH_TASK_NAME
+    string "Name of the stall watch task"
+    depends on TPK_CRASHLOG
+    default "tpk-watch"
+
+endmenu

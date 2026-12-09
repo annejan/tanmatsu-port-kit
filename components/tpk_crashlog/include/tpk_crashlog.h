@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Crash reports without a serial console: the panic handler keeps the
+// registers and the top of the stack in RTC memory, which survives the
+// restart, and the next run writes them to the log on the SD card. Turn the
+// addresses into source lines with:
+//   riscv32-esp-elf-addr2line -pfiaC -e build/tanmatsu/application.elf <addr>...
+#pragma once
+
+#include <stdbool.h>
+#include "sdkconfig.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// True when the reset reason says the previous run ended in a panic or a
+/// watchdog reset. A build without CONFIG_TPK_CRASHLOG checks this first
+/// thing and goes to the launcher, so that a crash at start-up cannot loop.
+bool tpk_crashlog_previous_reset_crashed(void);
+
+#if !CONFIG_TPK_CRASHLOG
+// Without CONFIG_TPK_CRASHLOG there is no record and no stall detector.
+static inline bool tpk_crashlog_pending(void) { return false; }
+static inline void tpk_crashlog_report(void) {}
+static inline void tpk_crashlog_report_stall(void) {}
+static inline void tpk_crashlog_watch(void) {}
+static inline void tpk_crashlog_progress(void) {}
+static inline void tpk_crashlog_pause(bool paused) { (void)paused; }
+#else
+/// Call first thing: true when the previous run crashed. This run should
+/// then only report it (tpk_crashlog_report()) and go to the launcher; if it
+/// crashes too, the badge restarts into the launcher.
+bool tpk_crashlog_pending(void);
+
+/// Log the report of the previous crash, if there is one, and forget it.
+void tpk_crashlog_report(void);
+
+/// Log the report of a stall in the previous run, if there is one.
+void tpk_crashlog_report_stall(void);
+
+/// Start the stall detector: when tpk_crashlog_progress() is not called for
+/// CONFIG_TPK_CRASHLOG_STALL_SECONDS, it records where every task waits and
+/// restarts the badge. Needs CONFIG_FREERTOS_USE_TRACE_FACILITY.
+void tpk_crashlog_watch(void);
+
+/// Call on progress: from the event pump, which a pause screen also runs, and
+/// on each file read. Not only from the present call.
+void tpk_crashlog_progress(void);
+
+/// Pause the stall detector while the game waits on purpose (joining Wi-Fi,
+/// the exit path).
+void tpk_crashlog_pause(bool paused);
+#endif
+
+#ifdef __cplusplus
+}
+#endif

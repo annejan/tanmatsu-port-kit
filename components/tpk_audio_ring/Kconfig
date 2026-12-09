@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "Tanmatsu port kit: sound ring (tpk_audio_ring, GPL-3.0-or-later)"
+
+config TPK_AUDIO_RING_FRAMES
+    int "Stereo frames in the ring"
+    default 4096
+    help
+        In internal RAM: 4 bytes a frame.
+
+config TPK_AUDIO_RING_HIGH
+    int "High mark: the game waits above this"
+    default 2200
+
+config TPK_AUDIO_RING_LOW
+    int "Low mark: tpk_audio_ring_low() below this"
+    default 1100
+    help
+        Leave room between the two marks: the audio task takes
+        TPK_AUDIO_BLOCK_FRAMES at once.
+
+endmenu

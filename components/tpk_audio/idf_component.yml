@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: BSD-2-Clause
+description: "Tanmatsu port kit: audio output task for the ES8156 codec (BSD-2-Clause)"
+license: "BSD-2-Clause"
+dependencies:
+  idf: ">=6.0"
+  badgeteam/badge-bsp: "^2.0.3"

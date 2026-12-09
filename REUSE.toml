@@ -1,0 +1,24 @@
+version = 1
+
+# tanmatsu-port-kit. Every source file, build file and Kconfig carries its
+# own SPDX header; the components are kept apart by licence (README.md). This
+# file covers what cannot carry a header.
+
+[[annotations]]
+path = ["README.md", "REUSE.toml", ".gitignore", "examples/minimal/.gitignore"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "CC0-1.0"
+
+# The example's build scaffolding, from tanmatsu-snes, which took it from
+# Nicolai Electronics' tanmatsu-template (CC0-1.0).
+[[annotations]]
+path = [
+    "examples/minimal/esp_idf_project_configuration.json",
+    "examples/minimal/dependencies.lock",
+    "examples/minimal/partition_tables/**",
+    "examples/minimal/sdkconfigs/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "CC0-1.0"
