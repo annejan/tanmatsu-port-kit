@@ -5,9 +5,20 @@ hand, as ESP-IDF components. A port pins this repository and uses the
 components. It does not copy the files.
 
 Each piece here is the best published copy, as the `port-game` skill
-(`references/scaffold.md`, "Best copy of each shared piece") names it. The
+([`references/scaffold.md`](https://github.com/annejan/tanmatsu-skills/blob/master/skills/port-game/references/scaffold.md),
+"Best copy of each shared piece") names it. The
 fixes that other ports made later are added. Before this kit, seven ports
 held seven copies of each piece, each copy in a different state.
+
+The skills that explain why each piece is the way it is are in
+[annejan/tanmatsu-skills](https://github.com/annejan/tanmatsu-skills): the
+[`tanmatsu`](https://github.com/annejan/tanmatsu-skills/tree/master/skills/tanmatsu)
+skill for the platform (including `scripts/p4port.sh` and
+`scripts/p4console.py`, which `port-kit.mk` points to for the P4's console)
+and the
+[`port-game`](https://github.com/annejan/tanmatsu-skills/tree/master/skills/port-game)
+skill for ports. Where this README names `display.md` or `diagnostics.md`,
+those are files in `port-game/references/`.
 
 ## Components and licences
 
