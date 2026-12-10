@@ -15,8 +15,9 @@
 # USB mode, never over a serial port. On a Tanmatsu, idf.py flash writes over
 # the bootloader and the launcher, and badgelink goes with them; and
 # /dev/ttyACM0 can be the radio's console, which resets the radio and the
-# running badge when it is opened. So flash, flashmonitor, erase and monitor
-# refuse for DEVICE=tanmatsu.
+# running badge when it is opened. So flash, flashmonitor and erase refuse
+# for DEVICE=tanmatsu. Reading the P4's console is welcome: monitor needs its
+# tty named (P4PORT) and does not reset the chip.
 #
 # From tanmatsu-snes (Makefile, 8a0f99a: badgelink, install, install-metadata,
 # install-sd, run) and tanmatsu-c64 (Makefile, 6a1c065: BADGELINKPORT and the
@@ -91,7 +92,7 @@ run: tpk-check-slug
 # Serial flashing, for boards without a launcher. Refused on a Tanmatsu.
 .PHONY: tpk-no-serial
 tpk-no-serial:
-	if [ "$(DEVICE)" = "tanmatsu" ]; then echo "Refusing to flash or open a serial port of a Tanmatsu: idf.py flash overwrites the bootloader and the launcher, and /dev/ttyACM* may be the radio's console, which crashes the badge when opened. Use 'make install' and 'make run'." >&2; exit 1; fi
+	if [ "$(DEVICE)" = "tanmatsu" ]; then echo "Refusing to flash a Tanmatsu over serial: idf.py flash overwrites the bootloader and the launcher, and /dev/ttyACM* may be the radio's console, which crashes the badge when esptool opens it. Use 'make install' and 'make run'. To read the console: make monitor P4PORT=<the tty p4port.sh prints>." >&2; exit 1; fi
 
 .PHONY: flash
 flash: tpk-no-serial build
@@ -105,8 +106,17 @@ flashmonitor: tpk-no-serial build
 erase: tpk-no-serial
 	source "$(IDF_SOURCE)" && idf.py $(IDF_PARAMS) erase-flash -p $(PORT)
 
-# The P4's console: identify it with the tanmatsu skill's scripts/p4port.sh
-# and read it with scripts/p4console.py, not with idf.py monitor.
+# The P4's console, read without a reset (--no-reset keeps DTR and RTS low).
+# On a Tanmatsu, name the P4's tty: the C6 radio's console has the same USB
+# id, so a guess is refused. The tanmatsu skill's scripts/p4port.sh prints it
+# (learned once in BadgeLink mode):
+#   make monitor P4PORT=$(p4port.sh)
+# scripts/p4console.py reads it without ESP-IDF.
 .PHONY: monitor
-monitor: tpk-no-serial
-	source "$(IDF_SOURCE)" && idf.py $(IDF_PARAMS) monitor -p $(PORT)
+monitor:
+	if [ "$(DEVICE)" = "tanmatsu" ]; then \
+		if [ -z "$(P4PORT)" ]; then echo "make monitor on a Tanmatsu needs the P4's tty: make monitor P4PORT=<the tty p4port.sh prints> (tanmatsu skill, scripts/p4port.sh). /dev/ttyACM0 may be the radio's console." >&2; exit 1; fi; \
+		source "$(IDF_SOURCE)" && idf.py $(IDF_PARAMS) -p "$(P4PORT)" monitor --no-reset; \
+	else \
+		source "$(IDF_SOURCE)" && idf.py $(IDF_PARAMS) monitor -p $(PORT); \
+	fi

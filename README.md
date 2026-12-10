@@ -35,7 +35,7 @@ links one GPL component is GPL-3.0-or-later as a whole.
 | `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | GPL-3.0-or-later |
 | `tpk_crashlog` | Two-run crash report, stall detector with the deep stack scan, reset-reason check | GPL-3.0-or-later |
 | `tpk_profiler` | Tick sampling profiler; `tools/profile_report.py` makes the report | GPL-3.0-or-later |
-| `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor, erase and monitor for `DEVICE=tanmatsu` | CC0-1.0 |
+| `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component | `main.c` and build files: CC0-1.0. The app links GPL components, so as a whole it is GPL-3.0-or-later |
 
 These three exist only under the GPL: the sound ring and the codec-rate
