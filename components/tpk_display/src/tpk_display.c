@@ -27,6 +27,7 @@
 #include "sdkconfig.h"
 
 #include <math.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "bsp/display.h"
@@ -86,6 +87,24 @@ static ppa_srm_rotation_angle_t ppa_rotation  = PPA_SRM_ROTATION_ANGLE_0;
 static int64_t last_flip_us = 0;
 
 static tpk_display_stats_t stats;
+
+// Automatic rotation, on devices whose badge-bsp has it (the WHY2025 badge, with its accelerometer): the picture
+// turns with the device, in quarter turns. The functions are declared weak, so the port still builds and runs with
+// a badge-bsp without them, and then nothing changes.
+extern esp_err_t              bsp_display_set_auto_rotation(bool enable) __attribute__((weak));
+extern bsp_display_rotation_t bsp_display_get_rotation(void) __attribute__((weak));
+static bsp_display_rotation_t shown_rotation = BSP_DISPLAY_ROTATION_0;
+
+static bsp_display_rotation_t current_rotation(void) {
+    static bool asked = false;
+    if (!asked) {
+        asked = true;
+        if (bsp_display_set_auto_rotation != NULL) {
+            bsp_display_set_auto_rotation(true);
+        }
+    }
+    return bsp_display_get_rotation != NULL ? bsp_display_get_rotation() : bsp_display_get_default_rotation();
+}
 
 static size_t align_up(size_t value) {
     return (value + BUFFER_ALIGNMENT - 1) & ~(size_t)(BUFFER_ALIGNMENT - 1);
@@ -225,7 +244,8 @@ esp_err_t tpk_display_set_picture_size(size_t width, size_t height) {
     pic_stride = width;
     pic_height = height;
 
-    switch (bsp_display_get_default_rotation()) {
+    shown_rotation = current_rotation();
+    switch (shown_rotation) {
         case BSP_DISPLAY_ROTATION_90:
             transpose    = true;
             flip_outer   = true;
@@ -317,6 +337,11 @@ static void sleep_us(uint32_t us) {
 }
 
 static void present_now(const uint16_t* picture) {
+    if (pic_width != 0 && current_rotation() != shown_rotation) {
+        size_t stride = pic_stride;  // tpk_display_set_picture_size() resets it
+        tpk_display_set_picture_size(pic_width, pic_height);  // the device was turned
+        pic_stride = stride;
+    }
     if (picture == NULL || pic_width == 0) {
         return;
     }
