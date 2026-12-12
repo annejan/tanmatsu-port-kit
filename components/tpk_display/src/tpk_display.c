@@ -44,8 +44,11 @@
 static char const TAG[] = "tpk_display";
 
 // The PPA reads and writes through the cache, so its buffers must start and
-// end on a cache line.
-#define BUFFER_ALIGNMENT 64
+// end on a line of the L2 cache. The line is 64 bytes by default and 128 with
+// CONFIG_CACHE_L2_CACHE_LINE_128B; 128 is right for both. The PPA refused a
+// 64-aligned picture in an app with the 128-byte line (tanmatsu-dosbox,
+// build 4).
+#define BUFFER_ALIGNMENT 128
 
 static size_t pic_width  = 0;
 static size_t pic_stride = 0;  // pixels from one line of the picture to the next

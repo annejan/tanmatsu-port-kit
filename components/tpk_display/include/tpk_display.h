@@ -37,7 +37,8 @@ esp_err_t tpk_display_set_picture_size(size_t width, size_t height);
 esp_err_t tpk_display_set_picture_stride(size_t stride);
 
 /// Allocate a picture buffer that tpk_display_present() can hand to the PPA
-/// as-is: in PSRAM, 64-byte aligned, rounded up to 64 bytes, cleared.
+/// as-is: in PSRAM, 128-byte aligned, rounded up to 128 bytes, cleared (128
+/// fits the 64-byte and the 128-byte L2 cache line).
 uint16_t* tpk_display_alloc_buffer(size_t width, size_t height);
 
 /// Put a picture on the panel. Blocks until the PPA has finished reading it.
