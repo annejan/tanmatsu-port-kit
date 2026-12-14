@@ -50,7 +50,8 @@ static void audio_task_entry(void* arg) {
         size_t         remaining = sizeof(block);
         while (remaining > 0 && running) {
             size_t    written = 0;
-            esp_err_t res     = i2s_channel_write(i2s_handle, data, remaining, &written, pdMS_TO_TICKS(100));
+            // The last argument is milliseconds; the driver turns it into ticks itself.
+            esp_err_t res     = i2s_channel_write(i2s_handle, data, remaining, &written, 100);
             if (res == ESP_ERR_INVALID_STATE) {
                 // Something disabled the channel under us; bring it back.
                 if (i2s_channel_enable(i2s_handle) == ESP_OK) {
