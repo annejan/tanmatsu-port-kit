@@ -65,6 +65,9 @@ static size_t blit_height = 0;
 static size_t offset_x    = 0;
 static size_t offset_y    = 0;
 
+static tpk_display_overlay_fn overlay_fn  = NULL;
+static void*                  overlay_ctx = NULL;
+
 // How a picture pixel lands in panel memory, for the CPU fallback.
 static bool transpose  = false;
 static bool flip_outer = false;
@@ -394,6 +397,11 @@ static void present_now(const uint16_t* picture) {
         present_cpu(picture, draw_fb + offset_y * panel_width + offset_x, panel_width);
     }
 
+    if (overlay_fn != NULL) {
+        static const int degrees[] = {0, 90, 180, 270};
+        overlay_fn(picture, draw_fb, panel_width, panel_height, degrees[ppa_rotation & 3], overlay_ctx);
+    }
+
     // For the driver's own buffers this writes the cache back and flips to the
     // buffer instead of copying it. Only the drawn band needs to go out.
     bsp_display_blit(0, offset_y, panel_width, offset_y + blit_height, draw_fb + offset_y * panel_width);
@@ -458,6 +466,11 @@ void tpk_display_present_async(const uint16_t* picture) {
     pending = picture;
     taskEXIT_CRITICAL(&mailbox_lock);
     xTaskNotifyGive(present_task);
+}
+
+void tpk_display_set_overlay(tpk_display_overlay_fn fn, void* ctx) {
+    overlay_ctx = ctx;
+    overlay_fn  = fn;
 }
 
 bool tpk_display_picture_busy(const uint16_t* picture) {

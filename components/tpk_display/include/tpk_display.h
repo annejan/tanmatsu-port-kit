@@ -62,6 +62,19 @@ void tpk_display_present_wait(void);
 /// limit (500 ms), so that a hung present task does not keep the badge.
 bool tpk_display_present_wait_ms(uint32_t ms);
 
+/// Called by the present path after it has scaled a picture into the panel's
+/// framebuffer and before the flip: draw over it at the panel's own
+/// resolution ("high resolution over low resolution"). `picture` is the one
+/// that was offered. `panel` is panel_width x panel_height RGB565 in the
+/// panel's orientation; `rotation` (0, 90, 180 or 270, counter-clockwise, as
+/// the PPA turns) brings the landscape picture into it. Runs on the present
+/// task. The CPU's own writes must reach memory: the flip writes the cache
+/// back.
+typedef void (*tpk_display_overlay_fn)(const uint16_t* picture, uint16_t* panel, size_t panel_width,
+                                       size_t panel_height, int rotation, void* ctx);
+/// Set or clear (NULL) the overlay.
+void tpk_display_set_overlay(tpk_display_overlay_fn fn, void* ctx);
+
 typedef struct {
     uint32_t presented;        ///< pictures put on the panel
     uint32_t replaced;         ///< pictures replaced in the mailbox by a newer one before the panel got them
