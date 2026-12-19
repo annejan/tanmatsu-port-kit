@@ -16,7 +16,13 @@
 //   stall detector, stop the sound, wait for the last picture (at most
 //   500 ms), stop USB, flush the log, then the launcher.
 // - F1 crashes on purpose, to test the crash path: the next start logs the
-//   report and goes to the launcher.
+//   report and goes to the launcher. F2 stalls on purpose: the stall detector
+//   restarts the badge after 30 s, and the next start does the same.
+// - F3 changes the size of the picture: 320x240, 160x120 and 320x200, each
+//   scaled to fit the panel by itself (tpk_display_present_async_sized()).
+// - A test with nobody at the badge: one word in /sd/tpk-minimal/autorun.txt
+//   ("sizes", "crash", "fault" or "stall") does the same 2 s after the
+//   start. The file is removed when it is read.
 //
 // This file is CC0-1.0, to copy into a port. The app as a whole links GPL
 // components (tpk_audio_ring, tpk_crashlog, tpk_profiler) and is
@@ -55,6 +61,13 @@ static char const TAG[] = "minimal";
 #define PIC_H    240
 #define FPS      60
 
+// The picture's sizes for F3. All are drawn in the top left corner of a
+// 320x240 picture, so the lines stay PIC_W pixels apart.
+static const struct {
+    int w, h;
+} sizes[] = {{PIC_W, PIC_H}, {160, 120}, {320, 200}};
+#define SIZES ((int)(sizeof(sizes) / sizeof(sizes[0])))
+
 // The BSP owns the SD card. A card that was busy in the launcher a moment ago
 // can need a second try.
 static esp_err_t mount_sd_card(void) {
@@ -76,25 +89,60 @@ static uint16_t rgb565(unsigned r, unsigned g, unsigned b) {
 
 // Colour bars, a grey ramp, and a white bar that moves one pixel a frame, so
 // a dropped or a torn picture shows.
-static void draw_picture(uint16_t* pic, unsigned frame) {
+static void draw_picture(uint16_t* pic, unsigned frame, int w, int h) {
     static const uint16_t bars[8] = {0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F, 0x0000};
-    for (int y = 0; y < PIC_H; y++) {
+    for (int y = 0; y < h; y++) {
         uint16_t* row = pic + y * PIC_W;
-        for (int x = 0; x < PIC_W; x++) {
-            if (y < PIC_H * 2 / 3) {
-                row[x] = bars[x * 8 / PIC_W];
+        for (int x = 0; x < w; x++) {
+            if (y < h * 2 / 3) {
+                row[x] = bars[x * 8 / w];
             } else {
-                const unsigned v = (unsigned)x * 255 / (PIC_W - 1);
+                const unsigned v = (unsigned)x * 255 / (unsigned)(w - 1);
                 row[x]           = rgb565(v, v, v);
             }
         }
     }
-    const int bar = (int)(frame % PIC_W);
-    for (int y = 0; y < PIC_H; y++) {
-        for (int x = bar; x < bar + 4 && x < PIC_W; x++) {
+    const int bar = (int)(frame % (unsigned)w);
+    for (int y = 0; y < h; y++) {
+        for (int x = bar; x < bar + 4 && x < w; x++) {
             pic[y * PIC_W + x] = 0xFFFF;
         }
     }
+}
+
+// What autorun.txt asks for, and what F1 and F2 do.
+static void crash_on_purpose(bool fault_in_the_record) {
+    ESP_LOGW(TAG, "Crashing on purpose%s", fault_in_the_record ? ", with a second fault while the record is written" : "");
+    tpk_sdlog_flush();
+    if (fault_in_the_record) {
+        tpk_crashlog_test_wrapper_fault();
+    }
+    *(volatile int*)0 = 0;
+}
+
+static void stall_on_purpose(void) {
+    ESP_LOGW(TAG, "Stalling on purpose: the stall detector restarts the badge");
+    tpk_sdlog_flush();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));  // no tpk_crashlog_progress()
+    }
+}
+
+// One word from the trigger file, which is removed: a test that starts again
+// after a crash must not run twice.
+static void read_autorun(char* word, size_t size) {
+    word[0] = '\0';
+    FILE* f = fopen(DATA_DIR "/autorun.txt", "r");
+    if (f == NULL) {
+        return;
+    }
+    char format[16];
+    snprintf(format, sizeof(format), "%%%us", (unsigned)(size - 1));
+    if (fscanf(f, format, word) != 1) {
+        word[0] = '\0';
+    }
+    fclose(f);
+    remove(DATA_DIR "/autorun.txt");
 }
 
 // Leave to the launcher in the order the SNES port worked out: nothing is
@@ -173,7 +221,12 @@ void app_main(void) {
         return;
     }
     tpk_crashlog_watch();
+    char autorun[16] = "";
     if (have_card) {
+        read_autorun(autorun, sizeof(autorun));
+        if (autorun[0] != '\0') {
+            ESP_LOGI(TAG, "AUTORUN %s", autorun);
+        }
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), xPortGetCoreID());
     }
 
@@ -215,6 +268,7 @@ void app_main(void) {
     int64_t        beat_us    = esp_timer_get_time();
     const int64_t  start_us   = beat_us;
     bool           profiling  = have_card;
+    int            size       = 0;  // index in sizes[]
 
     for (;;) {
         // Events: the badge's keys, and what badge_hid posts for a USB keyboard
@@ -229,9 +283,14 @@ void app_main(void) {
                     leave();
                 }
                 if (event.args_navigation.key == BSP_INPUT_NAVIGATION_KEY_F1) {
-                    ESP_LOGW(TAG, "F1: crashing on purpose");
-                    tpk_sdlog_flush();
-                    *(volatile int*)0 = 0;
+                    crash_on_purpose(false);
+                }
+                if (event.args_navigation.key == BSP_INPUT_NAVIGATION_KEY_F2) {
+                    stall_on_purpose();
+                }
+                if (event.args_navigation.key == BSP_INPUT_NAVIGATION_KEY_F3) {
+                    size = (size + 1) % SIZES;
+                    ESP_LOGI(TAG, "Pictures of %dx%d", sizes[size].w, sizes[size].h);
                 }
             }
         }
@@ -243,6 +302,32 @@ void app_main(void) {
                      (unsigned)usb.mouse_pressed);
         }
         tpk_crashlog_progress();  // from the event pump, not from the present call
+
+        // The trigger file's test, 2 s after the start
+        const int64_t run_us = esp_timer_get_time() - start_us;
+        if (autorun[0] != '\0' && run_us > 2000000) {
+            if (strcmp(autorun, "crash") == 0) {
+                crash_on_purpose(false);
+            } else if (strcmp(autorun, "fault") == 0) {
+                crash_on_purpose(true);
+            } else if (strcmp(autorun, "stall") == 0) {
+                stall_on_purpose();
+            } else if (strcmp(autorun, "sizes") == 0) {
+                // Each size for 2 s, the first one once more, then leave
+                const int step = (int)((run_us - 2000000) / 2000000);
+                if (step > SIZES) {
+                    ESP_LOGI(TAG, "AUTORUN done");
+                    leave();
+                }
+                if (size != (step + 1) % SIZES) {
+                    size = (step + 1) % SIZES;
+                    ESP_LOGI(TAG, "Pictures of %dx%d", sizes[size].w, sizes[size].h);
+                }
+            } else {
+                ESP_LOGW(TAG, "AUTORUN: no test of that name");
+                autorun[0] = '\0';
+            }
+        }
 
         // One frame of sound: the tone for the first second, then silence.
         // The ring's high mark makes this wait, which paces the loop.
@@ -268,8 +353,12 @@ void app_main(void) {
             }
         }
         if (pic != NULL && !tpk_audio_ring_low()) {
-            draw_picture(pic, frame);
-            tpk_display_present_async(pic);
+            draw_picture(pic, frame, sizes[size].w, sizes[size].h);
+            if (size == 0) {
+                tpk_display_present_async(pic);  // the size of tpk_display_init()
+            } else {
+                tpk_display_present_async_sized(pic, (size_t)sizes[size].w, (size_t)sizes[size].h, PIC_W);
+            }
         }
         frame++;
         made++;
