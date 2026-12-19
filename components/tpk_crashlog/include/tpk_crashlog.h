@@ -28,21 +28,26 @@ static inline void tpk_crashlog_report_stall(void) {}
 static inline void tpk_crashlog_watch(void) {}
 static inline void tpk_crashlog_progress(void) {}
 static inline void tpk_crashlog_pause(bool paused) { (void)paused; }
+static inline void tpk_crashlog_test_wrapper_fault(void) {}
 #else
-/// Call first thing: true when the previous run crashed. This run should
-/// then only report it (tpk_crashlog_report()) and go to the launcher; if it
-/// crashes too, the badge restarts into the launcher.
+/// Call first thing: true when the previous run crashed, or when the stall
+/// detector ended it (CONFIG_TPK_CRASHLOG_STALL_TO_LAUNCHER, default on).
+/// This run should then only report it (tpk_crashlog_report()) and go to the
+/// launcher; if it crashes too, the badge restarts into the launcher.
 bool tpk_crashlog_pending(void);
 
-/// Log the report of the previous crash, if there is one, and forget it.
+/// Log the report of the previous crash and of a stall in the previous run,
+/// if there is one, and forget them.
 void tpk_crashlog_report(void);
 
 /// Log the report of a stall in the previous run, if there is one.
+/// tpk_crashlog_report() does this too.
 void tpk_crashlog_report_stall(void);
 
 /// Start the stall detector: when tpk_crashlog_progress() is not called for
 /// CONFIG_TPK_CRASHLOG_STALL_SECONDS, it records where every task waits and
-/// restarts the badge. Needs CONFIG_FREERTOS_USE_TRACE_FACILITY.
+/// restarts the badge. The next start then goes to the launcher
+/// (tpk_crashlog_pending()). Needs CONFIG_FREERTOS_USE_TRACE_FACILITY.
 void tpk_crashlog_watch(void);
 
 /// Call on progress: from the event pump, which a pause screen also runs, and
@@ -52,6 +57,11 @@ void tpk_crashlog_progress(void);
 /// Pause the stall detector while the game waits on purpose (joining Wi-Fi,
 /// the exit path).
 void tpk_crashlog_pause(bool paused);
+
+/// For a test: the next panic faults once more inside the wrapper, after the
+/// registers and the task's name are in the record. The next start must
+/// still report the crash and go to the launcher.
+void tpk_crashlog_test_wrapper_fault(void);
 #endif
 
 #ifdef __cplusplus

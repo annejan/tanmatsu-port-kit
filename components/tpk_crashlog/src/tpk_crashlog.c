@@ -12,7 +12,11 @@
 // fixes. The plugin area of that port in the stall scan is a Kconfig option
 // here, the task name and the limits are Kconfig (TPK_CRASHLOG_*), and the
 // file is built only with CONFIG_TPK_CRASHLOG, in debug and release builds
-// alike.
+// alike. Later, here: a second panic inside the wrapper keeps the part of the
+// record that was written (ESP-IDF restarts at the third entry, and without
+// a record the app started again: a loop, seen in tanmatsu-gta build 2), and
+// the start after a stall goes to the launcher (tanmatsu-quake3 main/main.c,
+// 6e1d446).
 
 #include "tpk_crashlog.h"
 
@@ -37,6 +41,7 @@
 #if CONFIG_TPK_CRASHLOG  // the panic wrapper and the stall detector
 
 #define CRASH_MAGIC       0x52414b43  // "RAKC"
+#define RECORDING_MAGIC   0x52414b52  // the wrapper is writing the record
 #define CRASH_STACK_WORDS 48
 
 typedef struct {
@@ -46,9 +51,12 @@ typedef struct {
     char     reason[48];
     char     task[16];
     uint32_t stack[CRASH_STACK_WORDS];
+    uint32_t cut_short;  // a second panic came while this was written
 } crash_record_t;
 
 static RTC_NOINIT_ATTR crash_record_t record;
+static DRAM_ATTR uint8_t              panics_this_run = 0;
+static DRAM_ATTR bool                 test_fault      = false;
 static const char                     TAG[] = "crashlog";
 
 // The run after a crash has started and reports it (tpk_crashlog_pending()).
@@ -64,8 +72,23 @@ static void clear_app_slot(void) {
 #endif
 }
 
+void tpk_crashlog_test_wrapper_fault(void) {
+    test_fault = true;
+}
+
 void __wrap_esp_panic_handler(panic_info_t* info) {
-    if (record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC) {
+    if (panics_this_run++ > 0) {
+        // A second panic in this run: a fault in this function, below, or in
+        // ESP-IDF's handler after it. ESP-IDF restarts at the third entry, so
+        // nothing here is tried twice. Keep what the record holds.
+        if (record.magic == RECORDING_MAGIC) {
+            record.cut_short = 1;
+            record.magic     = CRASH_MAGIC;
+        }
+        __real_esp_panic_handler(info);
+        return;
+    }
+    if (record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC || record.magic == RECORDING_MAGIC) {
         // Crashed again before the last crash was reported: give up on the
         // report and restart into the launcher, so that a crash at start-up
         // cannot loop.
@@ -74,11 +97,13 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
         __real_esp_panic_handler(info);
         return;
     }
+    // The magic first: from here a fault comes back to the top of this
+    // function. Then the fields in the order of what they can cost: the
+    // registers, the reason, the task's name, and the stack last, because a
+    // stack pointer that went wrong is what faults here.
     memset(&record, 0, sizeof(record));
-    record.core = info->core;
-    if (info->reason != NULL) {
-        strlcpy(record.reason, info->reason, sizeof(record.reason));
-    }
+    record.magic = RECORDING_MAGIC;
+    record.core  = info->core;
     const RvExcFrame* frame = (const RvExcFrame*)info->frame;
     if (frame != NULL) {
         record.mepc   = frame->mepc;
@@ -86,6 +111,18 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
         record.sp     = frame->sp;
         record.mcause = frame->mcause;
         record.mtval  = frame->mtval;
+    }
+    if (info->reason != NULL) {
+        strlcpy(record.reason, info->reason, sizeof(record.reason));
+    }
+    TaskHandle_t task = xTaskGetCurrentTaskHandleForCore(info->core);
+    if (task != NULL) {
+        strlcpy(record.task, pcTaskGetName(task), sizeof(record.task));
+    }
+    if (test_fault) {
+        *(volatile int*)0 = 0;  // tpk_crashlog_test_wrapper_fault()
+    }
+    if (frame != NULL) {
         const uint32_t* stack = (const uint32_t*)frame->sp;
         for (int i = 0; i < CRASH_STACK_WORDS; i++) {
             if (!esp_ptr_byte_accessible(stack + i)) {
@@ -93,10 +130,6 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
             }
             record.stack[i] = stack[i];
         }
-    }
-    TaskHandle_t task = xTaskGetCurrentTaskHandleForCore(info->core);
-    if (task != NULL) {
-        strlcpy(record.task, pcTaskGetName(task), sizeof(record.task));
     }
     record.magic = CRASH_MAGIC;
 
@@ -106,16 +139,28 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
     __real_esp_panic_handler(info);
 }
 
+// The stall detector restarted the badge (below). A word of its own, not the
+// stall record's magic: the record needs memory, the word does not.
+#define STALLED_MAGIC 0x5a11ed03u
+static RTC_NOINIT_ATTR uint32_t stall_restart;
+
 bool tpk_crashlog_pending(void) {
+    const bool stalled = stall_restart == STALLED_MAGIC;
+    stall_restart      = 0;
+    if (record.magic == RECORDING_MAGIC) {
+        // A reset while the wrapper wrote the record (a watchdog).
+        record.cut_short = 1;
+        record.magic     = CRASH_MAGIC;
+    }
     if (record.magic != CRASH_MAGIC) {
         record.magic = 0;  // also clears what RTC memory holds after power-on
-        return false;
+        return stalled;
     }
     record.magic = REPORT_MAGIC;
     return true;
 }
 
-void tpk_crashlog_report(void) {
+static void report_crash(void) {
     if (record.magic != REPORT_MAGIC) {
         return;
     }
@@ -143,6 +188,16 @@ void tpk_crashlog_report(void) {
     if (len > 0) {
         ESP_LOGW(TAG, "Code addresses on the stack:%s", line);
     }
+    if (record.cut_short) {
+        ESP_LOGW(TAG, "A second fault cut this record short: the task or the stack can be missing");
+    }
+}
+
+void tpk_crashlog_report(void) {
+    report_crash();
+    // A stall makes tpk_crashlog_pending() true as well, and a port that
+    // goes to the launcher after this call must not lose that report.
+    tpk_crashlog_report_stall();
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +304,12 @@ static void watch_task(void* arg) {
         }
         if (++still >= STALL_SECONDS) {
             snapshot_tasks();
+#if CONFIG_TPK_CRASHLOG_STALL_TO_LAUNCHER
+            // The restart starts this app again. tpk_crashlog_pending() then
+            // says so, and that run reports and goes to the launcher: a
+            // stall in the start cannot loop.
+            stall_restart = STALLED_MAGIC;
+#endif
             esp_restart();
         }
     }

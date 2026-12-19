@@ -19,6 +19,16 @@ config TPK_CRASHLOG_STALL_SECONDS
     depends on TPK_CRASHLOG
     default 30
 
+config TPK_CRASHLOG_STALL_TO_LAUNCHER
+    bool "The start after a stall goes to the launcher"
+    depends on TPK_CRASHLOG
+    default y
+    help
+        The stall detector restarts the badge, which starts the app again.
+        With this, tpk_crashlog_pending() is true in that start, as after a
+        crash: the app reports and goes to the launcher. Without it the app
+        goes on, and a stall in the start-up loops.
+
 config TPK_CRASHLOG_STALL_TASKS
     int "Tasks kept in a stall record"
     depends on TPK_CRASHLOG
