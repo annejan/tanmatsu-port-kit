@@ -28,6 +28,7 @@ esp_err_t tpk_display_init(size_t width, size_t height);
 void tpk_display_set_pixel_aspect(float aspect);
 
 /// Change the size of the pictures tpk_display_present() gets, between frames.
+/// A picture that waits for the panel keeps the size it was offered with.
 /// Call tpk_display_present_wait() first when this frees a picture.
 esp_err_t tpk_display_set_picture_size(size_t width, size_t height);
 
@@ -50,6 +51,15 @@ void tpk_display_present(const uint16_t* picture);
 /// tpk_display_picture_busy() says so. With three pictures the game always has
 /// one to draw into.
 void tpk_display_present_async(const uint16_t* picture);
+
+/// As tpk_display_present_async(), for a picture of a size of its own: its
+/// left `width` pixels and top `height` lines, with lines `stride` pixels
+/// apart (0: `width`). It is scaled to fit the panel by itself, so a 320x192
+/// picture and a 400x240 one both fill it, and a renderer can choose the size
+/// for each picture (smaller for a crowded scene). The size set with
+/// tpk_display_set_picture_size() stays as it is. ESP_ERR_NOT_SUPPORTED when
+/// the picture is larger than the panel.
+esp_err_t tpk_display_present_async_sized(const uint16_t* picture, size_t width, size_t height, size_t stride);
 
 /// True while `picture` waits for the panel or the PPA reads it.
 bool tpk_display_picture_busy(const uint16_t* picture);

@@ -20,6 +20,11 @@
 // panel's refresh signal), with the non-square pixels of tanmatsu-duke3d
 // components/duke3d/port/display.c (9bae467) and a wait with a time limit as
 // in tanmatsu-supaplex (efae91c). Task and timing from Kconfig (TPK_DISPLAY_*).
+// Later, here: the size goes through the mailbox with its picture, so a game
+// can give each picture its own (tpk_display_present_async_sized(); the
+// PonyCamp demo did this with a wrap of the PPA call, ponycamp-demo-2027
+// main/ppa_overlay.c, 1fe6cdf), and the letterbox of a framebuffer is painted
+// by the present task when the picture's area in it changes.
 
 #include "tpk_display.h"
 #include "tpk_panel_refresh.h"
@@ -50,20 +55,20 @@ static char const TAG[] = "tpk_display";
 // build 4).
 #define BUFFER_ALIGNMENT 128
 
-static size_t pic_width  = 0;
-static size_t pic_stride = 0;  // pixels from one line of the picture to the next
-static size_t pic_height = 0;
-
 static size_t panel_width  = 0;
 static size_t panel_height = 0;
 
-static float  pixel_aspect = 1.0f;  // height of a picture pixel over its width
-static float  scale        = 1.0f;  // along the picture's width
-static float  scale_tall   = 1.0f;  // along the picture's height
-static size_t blit_width  = 0;  // drawn area, in panel coordinates
-static size_t blit_height = 0;
-static size_t offset_x    = 0;
-static size_t offset_y    = 0;
+// Where a picture of one size lands on the panel.
+typedef struct {
+    size_t width, height;  // of the picture
+    size_t stride;         // pixels from one line of the picture to the next
+    float  scale;          // along the picture's width
+    float  scale_tall;     // along the picture's height
+    size_t blit_width, blit_height, offset_x, offset_y;  // the drawn area, in panel coordinates
+} layout_t;
+
+static layout_t current;              // of tpk_display_set_picture_size()
+static float    pixel_aspect = 1.0f;  // height of a picture pixel over its width
 
 static tpk_display_overlay_fn overlay_fn  = NULL;
 static void*                  overlay_ctx = NULL;
@@ -77,6 +82,11 @@ static esp_lcd_panel_handle_t   panel_handle  = NULL;
 static uint16_t*                panel_fb      = NULL;  // on screen
 static uint16_t*                panel_fb_back = NULL;  // being drawn
 static uint16_t*                scratch       = NULL;  // fallback when the driver's buffers are out of reach
+// The picture area that each buffer has its letterbox painted for.
+typedef struct {
+    size_t x, y, width, height;
+} area_t;
+static area_t                   area_front, area_back, area_scratch;
 static ppa_client_handle_t      ppa_client    = NULL;
 static ppa_srm_rotation_angle_t ppa_rotation  = PPA_SRM_ROTATION_ANGLE_0;
 
@@ -106,13 +116,26 @@ uint16_t* tpk_display_alloc_buffer(size_t width, size_t height) {
     return heap_caps_aligned_calloc(BUFFER_ALIGNMENT, 1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-static void layout(void) {
+// Work out where a picture of this size lands. No side effects: the present
+// task paints the letterbox when the area changes.
+static esp_err_t fit(layout_t* l, size_t width, size_t height, size_t stride) {
+    if (width == 0 || height == 0 || stride < width) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if ((transpose ? height : width) > panel_width || (transpose ? width : height) > panel_height) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    l->width  = width;
+    l->height = height;
+    l->stride = stride;
+
     // The panel's room along the picture's width and along its height
     float room_wide = (float)(transpose ? panel_height : panel_width);
     float room_tall = (float)(transpose ? panel_width : panel_height);
-    float fit_wide  = room_wide / pic_width;
-    float fit_tall  = room_tall / (pic_height * pixel_aspect);
-    scale           = fit_wide < fit_tall ? fit_wide : fit_tall;
+    float fit_wide  = room_wide / width;
+    float fit_tall  = room_tall / (height * pixel_aspect);
+    float scale     = fit_wide < fit_tall ? fit_wide : fit_tall;
+    float scale_tall;
 
     if (ppa_client != NULL) {
         // The PPA scales in steps of 1/16, and each direction by itself.
@@ -131,42 +154,43 @@ static void layout(void) {
     if (scale_tall < 1.0f) {
         scale_tall = 1.0f;
     }
+    l->scale      = scale;
+    l->scale_tall = scale_tall;
 
-    blit_width  = transpose ? (size_t)(pic_height * scale_tall) : (size_t)(pic_width * scale);
-    blit_height = transpose ? (size_t)(pic_width * scale) : (size_t)(pic_height * scale_tall);
-    if (blit_width > panel_width) {
-        blit_width = panel_width;
+    l->blit_width  = transpose ? (size_t)(height * scale_tall) : (size_t)(width * scale);
+    l->blit_height = transpose ? (size_t)(width * scale) : (size_t)(height * scale_tall);
+    if (l->blit_width > panel_width) {
+        l->blit_width = panel_width;
     }
-    if (blit_height > panel_height) {
-        blit_height = panel_height;
+    if (l->blit_height > panel_height) {
+        l->blit_height = panel_height;
     }
-    offset_x = (panel_width - blit_width) / 2;
-    offset_y = (panel_height - blit_height) / 2;
+    l->offset_x = (panel_width - l->blit_width) / 2;
+    l->offset_y = (panel_height - l->blit_height) / 2;
+    return ESP_OK;
+}
 
-    // The letterbox changes with the size, so paint it black again in all
-    // buffers. Only the letterbox: the picture area keeps what it shows (the
-    // loading screen) until the first picture comes.
-    size_t    panel_bytes = panel_width * panel_height * sizeof(uint16_t);
-    uint16_t* buffers[3]  = {panel_fb, panel_fb_back, scratch};
-    for (int i = 0; i < 3; i++) {
-        uint16_t* fb = buffers[i];
-        if (fb == NULL) {
-            continue;
+// Paint the letterbox of one buffer black, when its picture area is not the
+// one of this layout. Only the letterbox: the picture area keeps what it
+// shows (the loading screen) until a picture comes. True when it painted.
+static bool letterbox(uint16_t* fb, area_t* area, const layout_t* l) {
+    if (fb == NULL || (area->x == l->offset_x && area->y == l->offset_y && area->width == l->blit_width &&
+                       area->height == l->blit_height)) {
+        return false;
+    }
+    for (size_t y = 0; y < panel_height; y++) {
+        uint16_t* row = fb + y * panel_width;
+        if (y < l->offset_y || y >= l->offset_y + l->blit_height) {
+            memset(row, 0, panel_width * sizeof(uint16_t));
+        } else {
+            memset(row, 0, l->offset_x * sizeof(uint16_t));
+            memset(row + l->offset_x + l->blit_width, 0,
+                   (panel_width - l->offset_x - l->blit_width) * sizeof(uint16_t));
         }
-        for (size_t y = 0; y < panel_height; y++) {
-            uint16_t* row = fb + y * panel_width;
-            if (y < offset_y || y >= offset_y + blit_height) {
-                memset(row, 0, panel_width * sizeof(uint16_t));
-            } else {
-                memset(row, 0, offset_x * sizeof(uint16_t));
-                memset(row + offset_x + blit_width, 0, (panel_width - offset_x - blit_width) * sizeof(uint16_t));
-            }
-        }
-        esp_cache_msync(fb, panel_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
     }
-
-    ESP_LOGI(TAG, "Picture %ux%u at %.4fx by %.4fx as %ux%u at %u,%u", (unsigned)pic_width, (unsigned)pic_height,
-             scale, scale_tall, (unsigned)blit_width, (unsigned)blit_height, (unsigned)offset_x, (unsigned)offset_y);
+    esp_cache_msync(fb, panel_width * panel_height * sizeof(uint16_t), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    *area = (area_t){l->offset_x, l->offset_y, l->blit_width, l->blit_height};
+    return true;
 }
 
 esp_err_t tpk_display_init(size_t width, size_t height) {
@@ -215,22 +239,26 @@ esp_err_t tpk_display_init(size_t width, size_t height) {
 
     ESP_LOGI(TAG, "Panel %ux%u, %s%s", (unsigned)panel_width, (unsigned)panel_height, ppa_client ? "PPA" : "CPU",
              panel_fb_back ? ", double buffered" : "");
-    return tpk_display_set_picture_size(width, height);
+    res = tpk_display_set_picture_size(width, height);
+    if (res == ESP_OK) {
+        // No picture is on its way yet: black borders from the start, not
+        // from the first picture.
+        letterbox(panel_fb, &area_front, &current);
+        letterbox(panel_fb_back, &area_back, &current);
+        letterbox(scratch, &area_scratch, &current);
+    }
+    return res;
 }
 
 esp_err_t tpk_display_set_picture_stride(size_t stride) {
-    if (stride < pic_width) {
+    if (stride < current.width) {
         return ESP_ERR_INVALID_ARG;
     }
-    pic_stride = stride;
+    current.stride = stride;
     return ESP_OK;
 }
 
 esp_err_t tpk_display_set_picture_size(size_t width, size_t height) {
-    pic_width  = width;
-    pic_stride = width;
-    pic_height = height;
-
     switch (bsp_display_get_default_rotation()) {
         case BSP_DISPLAY_ROTATION_90:
             transpose    = true;
@@ -259,30 +287,33 @@ esp_err_t tpk_display_set_picture_size(size_t width, size_t height) {
             break;
     }
 
-    size_t needed_width  = transpose ? pic_height : pic_width;
-    size_t needed_height = transpose ? pic_width : pic_height;
-    if (needed_width > panel_width || needed_height > panel_height) {
-        ESP_LOGE(TAG, "Picture %ux%u does not fit the %ux%u panel", (unsigned)pic_width, (unsigned)pic_height,
+    layout_t        l;
+    const esp_err_t res = fit(&l, width, height, width);
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Picture %ux%u does not fit the %ux%u panel", (unsigned)width, (unsigned)height,
                  (unsigned)panel_width, (unsigned)panel_height);
-        return ESP_ERR_NOT_SUPPORTED;
+        return res;
     }
-
-    layout();
+    // Pictures that wait for the panel keep the size they were offered with.
+    current = l;
+    ESP_LOGI(TAG, "Picture %ux%u at %.4fx by %.4fx as %ux%u at %u,%u", (unsigned)l.width, (unsigned)l.height,
+             l.scale, l.scale_tall, (unsigned)l.blit_width, (unsigned)l.blit_height, (unsigned)l.offset_x,
+             (unsigned)l.offset_y);
     return ESP_OK;
 }
 
-static void present_cpu(const uint16_t* picture, uint16_t* target, size_t stride) {
+static void present_cpu(const uint16_t* picture, uint16_t* target, size_t stride, const layout_t* l) {
     // outer walks the picture axis that maps to panel rows, inner the one along a row
-    const size_t outer_count = transpose ? pic_width : pic_height;
-    const size_t inner_count = transpose ? pic_height : pic_width;
-    const size_t s           = (size_t)scale;
+    const size_t outer_count = transpose ? l->width : l->height;
+    const size_t inner_count = transpose ? l->height : l->width;
+    const size_t s           = (size_t)l->scale;
 
     for (size_t outer = 0; outer < outer_count; outer++) {
         size_t    row_index = flip_outer ? (outer_count - 1 - outer) : outer;
         uint16_t* row       = target + (row_index * s) * stride;
 
         for (size_t inner = 0; inner < inner_count; inner++) {
-            uint16_t  colour = transpose ? picture[inner * pic_stride + outer] : picture[outer * pic_stride + inner];
+            uint16_t  colour = transpose ? picture[inner * l->stride + outer] : picture[outer * l->stride + inner];
             size_t    column = flip_inner ? (inner_count - 1 - inner) : inner;
             uint16_t* out    = row + column * s;
             for (size_t i = 0; i < s; i++) {
@@ -290,7 +321,7 @@ static void present_cpu(const uint16_t* picture, uint16_t* target, size_t stride
             }
         }
         for (size_t i = 1; i < s; i++) {
-            memcpy(row + i * stride, row, blit_width * sizeof(uint16_t));
+            memcpy(row + i * stride, row, l->blit_width * sizeof(uint16_t));
         }
     }
 }
@@ -322,13 +353,14 @@ static void sleep_us(uint32_t us) {
     xSemaphoreTake(sleep_done, portMAX_DELAY);
 }
 
-static void present_now(const uint16_t* picture) {
-    if (picture == NULL || pic_width == 0) {
+static void present_now(const uint16_t* picture, const layout_t* offered) {
+    if (picture == NULL || offered->width == 0) {
         return;
     }
 
     // With two buffers draw off screen; with one, into the visible one.
-    uint16_t* draw_fb = panel_fb_back != NULL ? panel_fb_back : (panel_fb != NULL ? panel_fb : scratch);
+    uint16_t* draw_fb   = panel_fb_back != NULL ? panel_fb_back : (panel_fb != NULL ? panel_fb : scratch);
+    area_t*   draw_area = panel_fb_back != NULL ? &area_back : (panel_fb != NULL ? &area_front : &area_scratch);
     if (draw_fb == NULL) {
         return;
     }
@@ -353,16 +385,28 @@ static void present_now(const uint16_t* picture) {
         }
     }
 
-    bool drawn = false;
-    if (ppa_client != NULL) {
+    layout_t l       = *offered;
+    bool     drawn   = false;
+    bool     painted = false;
+    while (!drawn) {
+        if (ppa_client == NULL) {
+            // Whole-pixel scale for the CPU path; the picture was offered
+            // when the PPA still worked.
+            fit(&l, l.width, l.height, l.stride);
+        }
+        painted |= letterbox(draw_fb, draw_area, &l);
+        if (ppa_client == NULL) {
+            present_cpu(picture, draw_fb + l.offset_y * panel_width + l.offset_x, panel_width, &l);
+            break;
+        }
         ppa_srm_oper_config_t operation = {
             .in =
                 {
                     .buffer         = picture,
-                    .pic_w          = pic_stride,
-                    .pic_h          = pic_height,
-                    .block_w        = pic_width,
-                    .block_h        = pic_height,
+                    .pic_w          = l.stride,
+                    .pic_h          = l.height,
+                    .block_w        = l.width,
+                    .block_h        = l.height,
                     .block_offset_x = 0,
                     .block_offset_y = 0,
                     .srm_cm         = PPA_SRM_COLOR_MODE_RGB565,
@@ -373,13 +417,13 @@ static void present_now(const uint16_t* picture) {
                     .buffer_size    = panel_width * panel_height * sizeof(uint16_t),
                     .pic_w          = panel_width,
                     .pic_h          = panel_height,
-                    .block_offset_x = offset_x,
-                    .block_offset_y = offset_y,
+                    .block_offset_x = l.offset_x,
+                    .block_offset_y = l.offset_y,
                     .srm_cm         = PPA_SRM_COLOR_MODE_RGB565,
                 },
             .rotation_angle = ppa_rotation,
-            .scale_x        = scale,
-            .scale_y        = scale_tall,
+            .scale_x        = l.scale,
+            .scale_y        = l.scale_tall,
             .mode           = PPA_TRANS_MODE_BLOCKING,
         };
         esp_err_t res = ppa_do_scale_rotate_mirror(ppa_client, &operation);
@@ -389,12 +433,8 @@ static void present_now(const uint16_t* picture) {
             ESP_LOGW(TAG, "PPA operation failed (%s), falling back to the CPU", esp_err_to_name(res));
             ppa_unregister_client(ppa_client);
             ppa_client = NULL;
-            layout();  // whole-pixel scale for the CPU path
+            fit(&current, current.width, current.height, current.stride);
         }
-    }
-
-    if (!drawn) {
-        present_cpu(picture, draw_fb + offset_y * panel_width + offset_x, panel_width);
     }
 
     if (overlay_fn != NULL) {
@@ -403,8 +443,13 @@ static void present_now(const uint16_t* picture) {
     }
 
     // For the driver's own buffers this writes the cache back and flips to the
-    // buffer instead of copying it. Only the drawn band needs to go out.
-    bsp_display_blit(0, offset_y, panel_width, offset_y + blit_height, draw_fb + offset_y * panel_width);
+    // buffer instead of copying it. Only the drawn band needs to go out; a
+    // copy from the scratch buffer takes the new letterbox along.
+    if (painted && draw_fb == scratch) {
+        bsp_display_blit(0, 0, panel_width, panel_height, draw_fb);
+    } else {
+        bsp_display_blit(0, l.offset_y, panel_width, l.offset_y + l.blit_height, draw_fb + l.offset_y * panel_width);
+    }
     // A flip completes at once. A copy from the scratch buffer runs in the
     // background, and the next frame must not draw into it before it is done.
     bsp_display_wait(UINT32_MAX);
@@ -413,9 +458,12 @@ static void present_now(const uint16_t* picture) {
     stats.presented++;
 
     if (panel_fb_back != NULL) {
-        uint16_t* previous = panel_fb;
-        panel_fb           = panel_fb_back;
-        panel_fb_back      = previous;
+        uint16_t* previous      = panel_fb;
+        panel_fb                = panel_fb_back;
+        panel_fb_back           = previous;
+        const area_t area_spare = area_front;
+        area_front              = area_back;
+        area_back               = area_spare;
     }
 }
 
@@ -425,6 +473,7 @@ static void present_now(const uint16_t* picture) {
 // always gets the newest picture.
 static TaskHandle_t             present_task = NULL;
 static const uint16_t* volatile pending      = NULL;  // offered, not yet taken
+static layout_t                 pending_layout;        // its size, under mailbox_lock
 static const uint16_t* volatile reading      = NULL;  // the PPA reads it now
 static portMUX_TYPE             mailbox_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -435,13 +484,14 @@ static void present_task_entry(void* arg) {
         for (;;) {
             taskENTER_CRITICAL(&mailbox_lock);
             const uint16_t* picture = pending;
+            const layout_t  layout  = pending_layout;
             pending                 = NULL;
             reading                 = picture;
             taskEXIT_CRITICAL(&mailbox_lock);
             if (picture == NULL) {
                 break;
             }
-            present_now(picture);
+            present_now(picture, &layout);
             taskENTER_CRITICAL(&mailbox_lock);
             reading = NULL;
             taskEXIT_CRITICAL(&mailbox_lock);
@@ -449,23 +499,38 @@ static void present_task_entry(void* arg) {
     }
 }
 
-void tpk_display_present_async(const uint16_t* picture) {
+static void offer(const uint16_t* picture, const layout_t* layout) {
     if (present_task == NULL &&
         xTaskCreatePinnedToCore(present_task_entry, CONFIG_TPK_DISPLAY_TASK_NAME, CONFIG_TPK_DISPLAY_TASK_STACK, NULL,
                                 CONFIG_TPK_DISPLAY_TASK_PRIORITY, &present_task,
                                 CONFIG_TPK_DISPLAY_TASK_CORE) != pdPASS) {
         ESP_LOGW(TAG, "No present task, presenting on the caller's thread");
         present_task = NULL;
-        present_now(picture);
+        present_now(picture, layout);
         return;
     }
     taskENTER_CRITICAL(&mailbox_lock);
     if (pending != NULL) {
         stats.replaced++;  // the panel never shows that one
     }
-    pending = picture;
+    pending        = picture;
+    pending_layout = *layout;
     taskEXIT_CRITICAL(&mailbox_lock);
     xTaskNotifyGive(present_task);
+}
+
+void tpk_display_present_async(const uint16_t* picture) {
+    offer(picture, &current);
+}
+
+esp_err_t tpk_display_present_async_sized(const uint16_t* picture, size_t width, size_t height, size_t stride) {
+    layout_t        layout;
+    const esp_err_t res = fit(&layout, width, height, stride != 0 ? stride : width);
+    if (res != ESP_OK) {
+        return res;
+    }
+    offer(picture, &layout);
+    return ESP_OK;
 }
 
 void tpk_display_set_overlay(tpk_display_overlay_fn fn, void* ctx) {
