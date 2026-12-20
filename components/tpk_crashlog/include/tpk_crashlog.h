@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // Crash reports without a serial console: the panic handler keeps the
 // registers and the top of the stack in RTC memory, which survives the

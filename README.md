@@ -22,9 +22,9 @@ those are files in `port-game/references/`.
 
 ## Components and licences
 
-The components are kept apart by licence. A port under a permissive licence
-can use the permissive components and pulls in no GPL code. An app that
-links one GPL component is GPL-3.0-or-later as a whole.
+Every component is under a permissive licence: MIT or BSD-2-Clause, with
+one file under Unlicense OR CC0-1.0. A port under any licence can use them
+all, also a port whose engine has no licence or a non-free one.
 
 | Component | What it does | Licence |
 |---|---|---|
@@ -32,23 +32,21 @@ links one GPL component is GPL-3.0-or-later as a whole.
 | `tpk_display` | Present task: the PPA scales and rotates into the panel's two DPI framebuffers. The flip waits for the refresh signal. An input stride, a mailbox where the newest picture wins, and a size for each picture | MIT |
 | `tpk_audio` | Audio output task that pulls blocks from the game's mixer | BSD-2-Clause |
 | `tpk_sdlog` | Log to the SD card through a ring buffer and a writer task, with an fsync timer | BSD-2-Clause |
-| `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | GPL-3.0-or-later |
-| `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | GPL-3.0-or-later |
-| `tpk_profiler` | Tick sampling profiler; `tools/profile_report.py` makes the report | GPL-3.0-or-later |
+| `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | MIT |
+| `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
+| `tpk_profiler` | Tick sampling profiler; `tools/profile_report.py` makes the report | MIT |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
-| `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0. The app links GPL components, so as a whole it is GPL-3.0-or-later |
+| `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
 
-These three exist only under the GPL: the sound ring and the codec-rate
-measurement, the crash record and stall detector, and the profiler. They
-stay GPL here. For a permissive port:
-
-- Crash record: tanmatsu-lara `main/crash.c` (4c9d616, BSD-2-Clause) is a
-  smaller two-run report without stack words. It is not in this kit.
-- Without `tpk_crashlog`: call a reset-reason check first thing in
-  `app_main()` (`diagnostics.md`, "The crash record"). The skill gives the
-  six lines. The kit's `tpk_crashlog_previous_reset_crashed()` is in a GPL
-  file.
-- Sound ring and profiler: write them again.
+`tpk_audio_ring`, `tpk_crashlog`, `tpk_profiler` and
+`tools/profile_report.py` were GPL-3.0-or-later until 2026-12-20, because
+they came from ports of GPL engines (tanmatsu-snes, tanmatsu-scummvm,
+tanmatsu-descent, tanmatsu-redalert). Their author is their only copyright
+holder and put them under MIT here. Checked before the change: one author
+in the history of each file in those ports, and none of their code lines
+is in an engine's source. The copies in those ports stay
+GPL-3.0-or-later, as published. A copy of the kit from before that date
+stays under the licence it had.
 
 Every file has an SPDX header. `REUSE.toml` covers the files that cannot
 have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
@@ -110,7 +108,8 @@ an engine's `display_init` or `audio_start`.
 All siblings are by Anne Jan Brouwer, except the files that name other
 authors: `badge_hid_host.*` (Espressif Systems, Badge.Team) and
 `badge_hid_drivers.*` (chegewara, Badge.Team). Every file keeps the licence
-it had.
+it had, but for the three components and the tool that went from
+GPL-3.0-or-later to MIT ("Components and licences").
 
 ## Pinning the kit in a port
 

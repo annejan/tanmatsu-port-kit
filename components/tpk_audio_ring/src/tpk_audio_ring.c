@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // See tpk_audio_ring.h. tanmatsu-port-kit: the sound ring and
 // measure_codec_rate() of tanmatsu-snes components/snes/port/snes_port.c
 // (803052a), with the emulator's mixer call replaced by a copy or a callback
-// and the sizes from Kconfig (TPK_AUDIO_RING_*). GPL-3.0-or-later, as that
-// file: a port under a permissive licence cannot use this component.
+// and the sizes from Kconfig (TPK_AUDIO_RING_*). That file is
+// GPL-3.0-or-later; its author put this part under MIT here (2026-12-20).
 
 #include "tpk_audio_ring.h"
 

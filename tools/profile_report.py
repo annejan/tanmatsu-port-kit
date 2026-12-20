@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Report on a start-up profile from the badge (see components/tpk_profiler).
 
     tools/profile_report.py profile.bin build/tanmatsu/application.elf [seconds]

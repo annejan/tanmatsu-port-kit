@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-# SPDX-License-Identifier: GPL-3.0-or-later
-menu "Tanmatsu port kit: sound ring (tpk_audio_ring, GPL-3.0-or-later)"
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: sound ring (tpk_audio_ring)"
 
 config TPK_AUDIO_RING_FRAMES
     int "Stereo frames in the ring"

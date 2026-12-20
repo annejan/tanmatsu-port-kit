@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // A ring of stereo frames between a game that makes sound per frame (an
 // emulator, a console-style engine) and the codec, which keeps time. The

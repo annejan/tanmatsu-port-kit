@@ -24,9 +24,8 @@
 //   ("sizes", "crash", "fault" or "stall") does the same 2 s after the
 //   start. The file is removed when it is read.
 //
-// This file is CC0-1.0, to copy into a port. The app as a whole links GPL
-// components (tpk_audio_ring, tpk_crashlog, tpk_profiler) and is
-// GPL-3.0-or-later.
+// This file is CC0-1.0, to copy into a port. The kit's components are MIT
+// and BSD-2-Clause: the app links no GPL code.
 
 #include <math.h>
 #include <stdio.h>

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // A tick sampling profiler, from tanmatsu-redalert. Every tick a task on the
 // game's core preempts the game and records where it was (its saved program

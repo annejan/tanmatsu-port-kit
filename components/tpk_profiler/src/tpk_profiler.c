@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // See tpk_profiler.h. The first word of a task's control block points at its
 // saved context (an RvExcFrame); that is up to date whenever the task is not
@@ -9,7 +9,8 @@
 // tanmatsu-port-kit: tanmatsu-redalert components/vanillaconquer/port/profiler.c
 // (1d1ff4c), with the ring of tanmatsu-snes components/snes/port/profiler.c
 // (803052a): the last minute is kept, and the write is logged in pieces.
-// GPL-3.0-or-later, as both. tools/profile_report.py makes the report.
+// Both are GPL-3.0-or-later; their author put this file under MIT here
+// (2026-12-20). tools/profile_report.py makes the report.
 
 #include "tpk_profiler.h"
 

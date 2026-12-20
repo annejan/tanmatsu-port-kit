@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-# SPDX-License-Identifier: GPL-3.0-or-later
-menu "Tanmatsu port kit: crash record and stall detector (tpk_crashlog, GPL-3.0-or-later)"
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: crash record and stall detector (tpk_crashlog)"
 
 config TPK_CRASHLOG
     bool "Crash record and stall detector"

@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //
 // See tpk_crashlog.h. esp_panic_handler is wrapped
 // (-Wl,--wrap=esp_panic_handler, as the ESP-IDF documentation describes):
 // record, then hand over.
+//
+// MIT here since 2026-12-20, by its author; the files it comes from are
+// GPL-3.0-or-later.
 //
 // tanmatsu-port-kit: tanmatsu-scummvm components/scummvm/port/crashlog.c
 // (21f50cc: the stall stack scanned 2048 words deep for up to 64 code

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-# SPDX-License-Identifier: GPL-3.0-or-later
-description: "Tanmatsu port kit: sound ring with the codec-rate measurement (GPL-3.0-or-later)"
-license: "GPL-3.0-or-later"
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: sound ring with the codec-rate measurement"
+license: "MIT"
 dependencies:
   idf: ">=6.0"
