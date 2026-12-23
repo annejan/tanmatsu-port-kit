@@ -19,7 +19,9 @@
 // record that was written (ESP-IDF restarts at the third entry, and without
 // a record the app started again: a loop, seen in tanmatsu-gta build 2), and
 // the start after a stall goes to the launcher (tanmatsu-quake3 main/main.c,
-// 6e1d446).
+// 6e1d446). The records carry the app's identity, the first four bytes of
+// its ELF's SHA-256: on a badge with more than one app of this kit, an app
+// reported the crash of another one (tanmatsu-homm2 build 5, 2026-12-23).
 
 #include "tpk_crashlog.h"
 
@@ -29,6 +31,7 @@
 #include <string.h>
 
 #include "bootloader_common.h"
+#include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
@@ -55,11 +58,26 @@ typedef struct {
     char     task[16];
     uint32_t stack[CRASH_STACK_WORDS];
     uint32_t cut_short;  // a second panic came while this was written
+    uint32_t app;        // app_id of the app that crashed
 } crash_record_t;
 
 static RTC_NOINIT_ATTR crash_record_t record;
 static DRAM_ATTR uint8_t              panics_this_run = 0;
 static DRAM_ATTR bool                 test_fault      = false;
+static bool                           dropped_foreign = false;
+static uint32_t                       dropped_app     = 0;
+
+// Which app this is: RTC memory is the same for every app on the badge, and
+// the records of two apps built with this kit sit at the same address. In
+// RAM, because the panic wrapper must not read flash; set before app_main()
+// and before most constructors. 0 until then, and two crashes that early
+// still end in the launcher, because 0 matches 0.
+static DRAM_ATTR uint32_t app_id = 0;
+
+static void __attribute__((constructor(101))) set_app_id(void) {
+    const uint8_t* sha = esp_app_get_description()->app_elf_sha256;
+    app_id             = (uint32_t)sha[0] << 24 | (uint32_t)sha[1] << 16 | (uint32_t)sha[2] << 8 | sha[3];
+}
 static const char                     TAG[] = "crashlog";
 
 // The run after a crash has started and reports it (tpk_crashlog_pending()).
@@ -79,6 +97,10 @@ void tpk_crashlog_test_wrapper_fault(void) {
     test_fault = true;
 }
 
+void tpk_crashlog_test_foreign_record(void) {
+    app_id ^= 0xFFFFFFFFu;  // this run's records are another app's from here
+}
+
 void __wrap_esp_panic_handler(panic_info_t* info) {
     if (panics_this_run++ > 0) {
         // A second panic in this run: a fault in this function, below, or in
@@ -91,10 +113,12 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
         __real_esp_panic_handler(info);
         return;
     }
-    if (record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC || record.magic == RECORDING_MAGIC) {
+    if (record.app == app_id &&
+        (record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC || record.magic == RECORDING_MAGIC)) {
         // Crashed again before the last crash was reported: give up on the
         // report and restart into the launcher, so that a crash at start-up
-        // cannot loop.
+        // cannot loop. A record of another app is not this case: it is
+        // written over below.
         record.magic = 0;
         clear_app_slot();
         __real_esp_panic_handler(info);
@@ -106,6 +130,7 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
     // stack pointer that went wrong is what faults here.
     memset(&record, 0, sizeof(record));
     record.magic = RECORDING_MAGIC;
+    record.app   = app_id;
     record.core  = info->core;
     const RvExcFrame* frame = (const RvExcFrame*)info->frame;
     if (frame != NULL) {
@@ -148,8 +173,16 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
 static RTC_NOINIT_ATTR uint32_t stall_restart;
 
 bool tpk_crashlog_pending(void) {
-    const bool stalled = stall_restart == STALLED_MAGIC;
+    const bool stalled = stall_restart == (STALLED_MAGIC ^ app_id);
     stall_restart      = 0;
+    if ((record.magic == RECORDING_MAGIC || record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC) &&
+        record.app != app_id) {
+        // Another app's crash, which that app never reported: not ours to
+        // report, and no reason to go to the launcher.
+        dropped_foreign = true;
+        dropped_app     = record.app;
+        record.magic    = 0;
+    }
     if (record.magic == RECORDING_MAGIC) {
         // A reset while the wrapper wrote the record (a watchdog).
         record.cut_short = 1;
@@ -164,13 +197,18 @@ bool tpk_crashlog_pending(void) {
 }
 
 static void report_crash(void) {
+    if (dropped_foreign) {
+        dropped_foreign = false;
+        ESP_LOGW(TAG, "Dropped the crash record of another app (%08lx); this app is %08lx",
+                 (unsigned long)dropped_app, (unsigned long)app_id);
+    }
     if (record.magic != REPORT_MAGIC) {
         return;
     }
     record.magic = 0;
 
-    ESP_LOGW(TAG, "The previous run crashed: '%s' on core %d in task '%.16s'", record.reason, record.core,
-             record.task);
+    ESP_LOGW(TAG, "The previous run of this app (%08lx) crashed: '%s' on core %d in task '%.16s'",
+             (unsigned long)record.app, record.reason, record.core, record.task);
     ESP_LOGW(TAG, "MEPC 0x%08lx RA 0x%08lx SP 0x%08lx MCAUSE 0x%08lx MTVAL 0x%08lx", (unsigned long)record.mepc,
              (unsigned long)record.ra, (unsigned long)record.sp, (unsigned long)record.mcause,
              (unsigned long)record.mtval);
@@ -228,6 +266,7 @@ typedef struct {
     uint32_t     progress;
     int          count;
     stall_task_t tasks[STALL_TASKS];
+    uint32_t     app;  // app_id of the app that stalled
 } stall_record_t;
 
 static RTC_NOINIT_ATTR stall_record_t stall;
@@ -290,6 +329,7 @@ static void snapshot_tasks(void) {
         }
     }
     free(status);
+    stall.app   = app_id;
     stall.magic = STALL_MAGIC;
 }
 
@@ -311,7 +351,7 @@ static void watch_task(void* arg) {
             // The restart starts this app again. tpk_crashlog_pending() then
             // says so, and that run reports and goes to the launcher: a
             // stall in the start cannot loop.
-            stall_restart = STALLED_MAGIC;
+            stall_restart = STALLED_MAGIC ^ app_id;
 #endif
             esp_restart();
         }
@@ -334,6 +374,10 @@ void tpk_crashlog_report_stall(void) {
         return;
     }
     stall.magic = 0;
+    if (stall.app != app_id) {
+        ESP_LOGW(TAG, "Dropped the stall record of another app (%08lx)", (unsigned long)stall.app);
+        return;
+    }
     static const char* states[] = {"running", "ready", "blocked", "suspended", "deleted", "invalid"};
     ESP_LOGW(TAG, "The previous run stalled for %d s; where each task was:", STALL_SECONDS);
     for (int i = 0; i < stall.count && i < STALL_TASKS; i++) {

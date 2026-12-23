@@ -29,6 +29,7 @@ static inline void tpk_crashlog_watch(void) {}
 static inline void tpk_crashlog_progress(void) {}
 static inline void tpk_crashlog_pause(bool paused) { (void)paused; }
 static inline void tpk_crashlog_test_wrapper_fault(void) {}
+static inline void tpk_crashlog_test_foreign_record(void) {}
 #else
 /// Call first thing: true when the previous run crashed, or when the stall
 /// detector ended it (CONFIG_TPK_CRASHLOG_STALL_TO_LAUNCHER, default on).
@@ -37,7 +38,9 @@ static inline void tpk_crashlog_test_wrapper_fault(void) {}
 bool tpk_crashlog_pending(void);
 
 /// Log the report of the previous crash and of a stall in the previous run,
-/// if there is one, and forget them.
+/// if there is one, and forget them. A record that another app left (the
+/// records carry the first four bytes of the ELF's SHA-256) is dropped with
+/// one log line: tpk_crashlog_pending() is false for it.
 void tpk_crashlog_report(void);
 
 /// Log the report of a stall in the previous run, if there is one.
@@ -62,6 +65,11 @@ void tpk_crashlog_pause(bool paused);
 /// registers and the task's name are in the record. The next start must
 /// still report the crash and go to the launcher.
 void tpk_crashlog_test_wrapper_fault(void);
+
+/// For a test: the records of this run are written as another app's. After
+/// a crash the next start must not report it as its own, must log that it
+/// dropped a record, and must run on.
+void tpk_crashlog_test_foreign_record(void);
 #endif
 
 #ifdef __cplusplus

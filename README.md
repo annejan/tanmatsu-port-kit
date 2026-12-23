@@ -80,7 +80,10 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_crashlog_report()`, `tpk_crashlog_report_stall()`,
   `tpk_crashlog_watch()`, `tpk_crashlog_progress()`,
   `tpk_crashlog_pause()` and `tpk_crashlog_previous_reset_crashed()`.
-  `tpk_crashlog_test_wrapper_fault()` is for a test of the record.
+  `tpk_crashlog_test_wrapper_fault()` and
+  `tpk_crashlog_test_foreign_record()` are for tests of the record. The
+  records carry the app's identity (four bytes of the ELF's SHA-256): an
+  app drops a record that another app on the badge left.
 - `tpk_profiler`: `tpk_profiler_start(task, core)`,
   `tpk_profiler_stop(path)` and `tpk_profiler_io`.
 

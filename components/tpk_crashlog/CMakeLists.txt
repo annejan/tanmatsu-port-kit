@@ -10,6 +10,7 @@ idf_component_register(
 		"include"
 	PRIV_REQUIRES
 		bootloader_support
+		esp_app_format
 		esp_system
 		esp_hw_support
 		log

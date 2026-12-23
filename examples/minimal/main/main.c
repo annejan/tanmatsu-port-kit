@@ -21,7 +21,7 @@
 // - F3 changes the size of the picture: 320x240, 160x120 and 320x200, each
 //   scaled to fit the panel by itself (tpk_display_present_async_sized()).
 // - A test with nobody at the badge: one word in /sd/tpk-minimal/autorun.txt
-//   ("sizes", "crash", "fault" or "stall") does the same 2 s after the
+//   ("sizes", "crash", "fault", "foreign" or "stall") does the same 2 s after the
 //   start. The file is removed when it is read.
 //
 // This file is CC0-1.0, to copy into a port. The kit's components are MIT
@@ -309,6 +309,11 @@ void app_main(void) {
                 crash_on_purpose(false);
             } else if (strcmp(autorun, "fault") == 0) {
                 crash_on_purpose(true);
+            } else if (strcmp(autorun, "foreign") == 0) {
+                // The record is then another app's: the next start must
+                // drop it and run on.
+                tpk_crashlog_test_foreign_record();
+                crash_on_purpose(false);
             } else if (strcmp(autorun, "stall") == 0) {
                 stall_on_purpose();
             } else if (strcmp(autorun, "sizes") == 0) {
