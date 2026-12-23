@@ -136,7 +136,9 @@ static void writer_task(void* arg) {
         bool sync  = false;
         bool wrote = false;
         xSemaphoreTake(file_lock, portMAX_DELAY);
-        while (drain(&sync)) {
+        // At most what the buffer holds: with a task that logs without a
+        // pause the buffer never gets empty, and a stop would wait for ever.
+        for (size_t chunks = 0; chunks <= RING_SIZE / CHUNK_SIZE && drain(&sync); chunks++) {
             wrote = true;
         }
         if (wrote) {
@@ -154,7 +156,17 @@ static void writer_task(void* arg) {
             log_file = NULL;
             xSemaphoreGive(file_lock);
             xSemaphoreGive(stopped);
-            vTaskDelete(NULL);
+            // The task stays: a line logged on the other core while the log
+            // stops may still notify it, and a notify to a deleted task writes
+            // into freed memory. It sleeps here until the log starts again.
+            // "stopping" alone is not enough: a stop that comes right after the
+            // start, before this task ran, must still close the new file.
+            while (stopping && log_file == NULL) {
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            }
+            last_sync = xTaskGetTickCount();
+            unsynced  = false;
+            continue;
         }
         xSemaphoreGive(file_lock);
     }
@@ -168,21 +180,41 @@ void tpk_sdlog_start(const char* path, const char* old_path) {
         remove(old_path);
         rename(path, old_path);
     }
-    ring    = heap_caps_malloc(RING_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    stopped   = xSemaphoreCreateBinary();
-    file_lock = xSemaphoreCreateMutex();
+    if (ring == NULL) {
+        ring = heap_caps_malloc(RING_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (stopped == NULL) {
+        stopped = xSemaphoreCreateBinary();
+    }
+    if (file_lock == NULL) {
+        file_lock = xSemaphoreCreateMutex();
+    }
     if (ring == NULL || stopped == NULL || file_lock == NULL) {
         return;
     }
-    log_file = fopen(path, "w");
-    if (log_file == NULL) {
+    FILE* file = fopen(path, "w");
+    if (file == NULL) {
         return;
     }
+    if (writer != NULL) {
+        // The log was stopped before: wake the task that is still there.
+        xSemaphoreTake(stopped, 0);
+        taskENTER_CRITICAL(&ring_mux);
+        log_file = file;
+        stopping = false;
+        taskEXIT_CRITICAL(&ring_mux);
+        xTaskNotifyGive(writer);
+        console     = stdout;
+        old_vprintf = esp_log_set_vprintf(sdlog_vprintf);
+        return;
+    }
+    log_file = file;
     // The stack in internal RAM: this task writes to the card.
     if (xTaskCreatePinnedToCore(writer_task, CONFIG_TPK_SDLOG_TASK_NAME, 4096, NULL, CONFIG_TPK_SDLOG_TASK_PRIORITY, &writer,
                                 CONFIG_TPK_SDLOG_TASK_CORE) != pdPASS) {
         fclose(log_file);
         log_file = NULL;
+        writer   = NULL;
         return;
     }
     console     = stdout;
@@ -190,7 +222,7 @@ void tpk_sdlog_start(const char* path, const char* old_path) {
 }
 
 void tpk_sdlog_stop(void) {
-    if (writer == NULL) {
+    if (writer == NULL || stopping) {
         return;
     }
     if (old_vprintf != NULL) {
@@ -200,7 +232,6 @@ void tpk_sdlog_stop(void) {
     stopping = true;
     xTaskNotifyGive(writer);
     xSemaphoreTake(stopped, pdMS_TO_TICKS(3000));
-    writer = NULL;
 }
 
 void tpk_sdlog_sync(void) {

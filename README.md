@@ -75,7 +75,9 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   which wait above the high mark. `tpk_audio_ring_low()` says when to skip
   drawing a frame.
 - `tpk_sdlog`: `tpk_sdlog_start(path, old_path)`, `tpk_sdlog_flush()`,
-  `tpk_sdlog_sync()`, `tpk_sdlog_stop()` and `tpk_sdlog_printf()`.
+  `tpk_sdlog_sync()`, `tpk_sdlog_stop()` and `tpk_sdlog_printf()`. After a
+  stop the writer task stays and sleeps, so a line from another core that
+  comes late does no harm; `tpk_sdlog_start()` wakes it again.
 - `tpk_crashlog`: `tpk_crashlog_pending()` first, then
   `tpk_crashlog_report()`, `tpk_crashlog_report_stall()`,
   `tpk_crashlog_watch()`, `tpk_crashlog_progress()`,

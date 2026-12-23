@@ -21,7 +21,7 @@
 // - F3 changes the size of the picture: 320x240, 160x120 and 320x200, each
 //   scaled to fit the panel by itself (tpk_display_present_async_sized()).
 // - A test with nobody at the badge: one word in /sd/tpk-minimal/autorun.txt
-//   ("sizes", "crash", "fault", "foreign" or "stall") does the same 2 s after the
+//   ("sizes", "crash", "fault", "foreign", "logstop" or "stall") does the same 2 s after the
 //   start. The file is removed when it is read.
 //
 // This file is CC0-1.0, to copy into a port. The kit's components are MIT
@@ -125,6 +125,51 @@ static void stall_on_purpose(void) {
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));  // no tpk_crashlog_progress()
     }
+}
+
+// Stops and starts the log while a task on the other core logs and asks for a
+// sync without a pause: a line that comes while the log stops must do no harm.
+static volatile bool noise_on = false;
+static volatile bool noise_gone = false;
+static void          noise_task(void* arg) {
+    (void)arg;
+    unsigned n = 0;
+    while (noise_on) {
+        tpk_sdlog_printf("noise %u\n", n++);
+        tpk_sdlog_sync();
+        if ((n & 15) == 0) {
+            vTaskDelay(1);
+        }
+    }
+    noise_gone = true;
+    vTaskDelete(NULL);
+}
+
+static void stop_the_log_under_load(void) {
+    const int rounds = 200;
+    noise_on         = true;
+    // On the core the writer is not on: the two must run at the same time.
+    xTaskCreatePinnedToCore(noise_task, "noise", 4096, NULL, 5, NULL, 1 - CONFIG_TPK_SDLOG_TASK_CORE);
+    int64_t shortest = INT64_MAX, longest = 0;
+    int     slow     = 0;
+    for (int i = 0; i < rounds; i++) {
+        const int64_t a = esp_timer_get_time();
+        tpk_sdlog_stop();
+        const int64_t d = esp_timer_get_time() - a;
+        shortest        = d < shortest ? d : shortest;
+        longest         = d > longest ? d : longest;
+        slow           += d > 1000000;
+        tpk_sdlog_start(DATA_DIR "/logstop.txt", NULL);
+        vTaskDelay(pdMS_TO_TICKS(5));
+        tpk_crashlog_progress();
+    }
+    noise_on = false;
+    while (!noise_gone) {
+        vTaskDelay(1);
+    }
+    ESP_LOGW(TAG, "LOGSTOP %d rounds done, a stop took %d to %d ms, %d above 1 s, %u bytes of heap free", rounds,
+             (int)(shortest / 1000), (int)(longest / 1000), slow, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    tpk_sdlog_flush();
 }
 
 // One word from the trigger file, which is removed: a test that starts again
@@ -314,6 +359,9 @@ void app_main(void) {
                 // drop it and run on.
                 tpk_crashlog_test_foreign_record();
                 crash_on_purpose(false);
+            } else if (strcmp(autorun, "logstop") == 0) {
+                autorun[0] = '\0';
+                stop_the_log_under_load();
             } else if (strcmp(autorun, "stall") == 0) {
                 stall_on_purpose();
             } else if (strcmp(autorun, "sizes") == 0) {
