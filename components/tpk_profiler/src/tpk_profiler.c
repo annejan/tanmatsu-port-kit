@@ -46,11 +46,12 @@ static volatile bool      running     = false;
 static TaskHandle_t       target      = NULL;
 static TaskHandle_t       sampler     = NULL;
 static SemaphoreHandle_t  done        = NULL;
+static uint32_t           more_from = 0, more_to = 0;
 
 static void sample_task(void* arg) {
     (void)arg;
     while (running) {
-        vTaskDelay(1);
+        vTaskDelay(pdMS_TO_TICKS(10));  // 100 Hz at any tick rate
         {
             sample_t*         s     = &samples[count % MAX_SAMPLES];
             const RvExcFrame* frame = *(const RvExcFrame* const*)target;
@@ -61,10 +62,10 @@ static void sample_task(void* arg) {
             const uint32_t* words = (const uint32_t*)(frame + 1);
             int             found = 0;
             s->state |= (uint32_t)tpk_profiler_io << 8;
-            // Only code in flash: the game, FatFS and the C library. The
+            // Only code in flash and in the range the app named: the game, FatFS and the C library. The
             // drivers and FreeRTOS in IRAM would fill the backtrace.
             for (int w = 0; w < 2048 && found < STACK_CODE; w++) {
-                if (words[w] >= SOC_IROM_LOW && words[w] < SOC_IROM_HIGH) {
+                if ((words[w] >= SOC_IROM_LOW && words[w] < SOC_IROM_HIGH) || (words[w] >= more_from && words[w] < more_to)) {
                     s->stack[found++] = words[w];
                 }
             }
@@ -75,6 +76,11 @@ static void sample_task(void* arg) {
     vTaskDelete(NULL);
 }
 
+void tpk_profiler_code_range(const void* from, const void* to) {
+    more_from = (uint32_t)from;
+    more_to   = (uint32_t)to;
+}
+
 void tpk_profiler_start(TaskHandle_t task, int core) {
     samples = heap_caps_calloc(MAX_SAMPLES, sizeof(sample_t), MALLOC_CAP_SPIRAM);
     done    = xSemaphoreCreateBinary();
@@ -83,7 +89,10 @@ void tpk_profiler_start(TaskHandle_t task, int core) {
     }
     target  = task;
     running = true;
-    xTaskCreatePinnedToCore(sample_task, CONFIG_TPK_PROFILER_TASK_NAME, 2048, NULL, 10, &sampler, core);
+    if (xTaskCreatePinnedToCore(sample_task, CONFIG_TPK_PROFILER_TASK_NAME, 2048, NULL, 10, &sampler, core) != pdPASS) {
+        running = false;  // else the stop waits for a task that is not there
+        ESP_LOGE(TAG, "No memory for the sampler");
+    }
 }
 
 void tpk_profiler_stop(const char* path) {
@@ -110,7 +119,7 @@ void tpk_profiler_stop(const char* path) {
     } else {
         ESP_LOGE(TAG, "Cannot open %s", path);
     }
-    ESP_LOGI(TAG, "%d samples (the last %d ms) written to %s", kept, kept * portTICK_PERIOD_MS, path);
+    ESP_LOGI(TAG, "%d samples (the last %d ms) written to %s", kept, kept * 10, path);
     heap_caps_free(samples);
     samples = NULL;
 }

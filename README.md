@@ -34,7 +34,7 @@ all, also a port whose engine has no licence or a non-free one.
 | `tpk_sdlog` | Log to the SD card through a ring buffer and a writer task, with an fsync timer | BSD-2-Clause |
 | `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | MIT |
 | `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
-| `tpk_profiler` | Tick sampling profiler; `tools/profile_report.py` makes the report | MIT |
+| `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
 
@@ -87,7 +87,10 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   records carry the app's identity (four bytes of the ELF's SHA-256): an
   app drops a record that another app on the badge left.
 - `tpk_profiler`: `tpk_profiler_start(task, core)`,
-  `tpk_profiler_stop(path)` and `tpk_profiler_io`.
+  `tpk_profiler_stop(path)` and `tpk_profiler_io`. It samples every 10 ms
+  at any `CONFIG_FREERTOS_HZ`. For code that runs outside flash (functions
+  copied to PSRAM), call `tpk_profiler_code_range(from, to)` before the
+  start, or those functions are missing from the backtraces.
 
 `badge_hid_*` keeps its names, because konsool-HID and the ports share the
 code. Every other name has the `tpk_` prefix, so that no name collides with

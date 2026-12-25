@@ -5,7 +5,7 @@
 
     tools/profile_report.py profile.bin build/tanmatsu/application.elf [seconds]
 
-Each sample is where the game task was at one tick: its program counter, its
+Each sample is where the game task was every 10 ms: its program counter, its
 return address and its state. Samples taken while it waited (blocked) are
 reported apart, by the function that waited.
 """

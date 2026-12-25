@@ -24,6 +24,10 @@ extern "C" {
 enum { TPK_PROFILER_IO_NONE, TPK_PROFILER_IO_OPEN, TPK_PROFILER_IO_READ, TPK_PROFILER_IO_SEEK };
 extern volatile uint8_t tpk_profiler_io;
 
+/// Code outside flash that belongs in the backtraces, such as functions that
+/// run from PSRAM. Call it before the start.
+void tpk_profiler_code_range(const void* from, const void* to);
+
 /// Start sampling `task`, which runs on `core`.
 void tpk_profiler_start(TaskHandle_t task, int core);
 
