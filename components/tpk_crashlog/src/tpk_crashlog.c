@@ -270,6 +270,12 @@ typedef struct {
 } stall_record_t;
 
 static RTC_NOINIT_ATTR stall_record_t stall;
+static uint32_t more_from = 0, more_to = 0;
+
+void tpk_crashlog_code_range(const void* from, const void* to) {
+    more_from = (uint32_t)from;
+    more_to   = (uint32_t)to;
+}
 static volatile uint32_t              progress_count = 0;
 static volatile bool                  watch_paused   = false;
 
@@ -317,9 +323,11 @@ static void snapshot_tasks(void) {
             // Return addresses into the app (flash) only; with
             // CONFIG_TPK_CRASHLOG_STALL_PSRAM_CODE also code loaded into the
             // first 4 MB of PSRAM (ScummVM's plugins). Without code there, a
-            // PSRAM range only collects data pointers.
+            // PSRAM range only collects data pointers. An app that runs
+            // functions from RAM names their exact range with
+            // tpk_crashlog_code_range(): the code only, not the data beside it.
             uint32_t a = words[w];
-            if ((a >= 0x40000000 && a < 0x44000000)
+            if ((a >= 0x40000000 && a < 0x44000000) || (a >= more_from && a < more_to)
 #if CONFIG_TPK_CRASHLOG_STALL_PSRAM_CODE
                 || (a >= 0x48000000 && a < 0x48400000)
 #endif

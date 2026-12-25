@@ -81,7 +81,10 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
 - `tpk_crashlog`: `tpk_crashlog_pending()` first, then
   `tpk_crashlog_report()`, `tpk_crashlog_report_stall()`,
   `tpk_crashlog_watch()`, `tpk_crashlog_progress()`,
-  `tpk_crashlog_pause()` and `tpk_crashlog_previous_reset_crashed()`.
+  `tpk_crashlog_pause()` and `tpk_crashlog_previous_reset_crashed()`. For code that runs
+  outside flash (functions copied to PSRAM), name its range with
+  `tpk_crashlog_code_range(from, to)`, or a stall in it is named after the
+  wrong function.
   `tpk_crashlog_test_wrapper_fault()` and
   `tpk_crashlog_test_foreign_record()` are for tests of the record. The
   records carry the app's identity (four bytes of the ELF's SHA-256): an

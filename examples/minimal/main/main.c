@@ -40,6 +40,7 @@
 #include "bsp/storage.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -119,12 +120,19 @@ static void crash_on_purpose(bool fault_in_the_record) {
     *(volatile int*)0 = 0;
 }
 
-static void stall_on_purpose(void) {
-    ESP_LOGW(TAG, "Stalling on purpose: the stall detector restarts the badge");
-    tpk_sdlog_flush();
+// Waits in a function that runs from RAM, as code copied to PSRAM does: its
+// return address is in the stall record only because its range is named.
+static IRAM_ATTR __attribute__((noinline)) void stall_in_ram(void) {
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));  // no tpk_crashlog_progress()
     }
+}
+
+static void stall_on_purpose(void) {
+    ESP_LOGW(TAG, "Stalling on purpose in RAM code at %p: the stall detector restarts the badge", stall_in_ram);
+    tpk_crashlog_code_range((const char*)stall_in_ram, (const char*)stall_in_ram + 64);
+    tpk_sdlog_flush();
+    stall_in_ram();
 }
 
 // Stops and starts the log while a task on the other core logs and asks for a

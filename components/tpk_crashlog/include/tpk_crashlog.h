@@ -26,6 +26,7 @@ static inline bool tpk_crashlog_pending(void) { return false; }
 static inline void tpk_crashlog_report(void) {}
 static inline void tpk_crashlog_report_stall(void) {}
 static inline void tpk_crashlog_watch(void) {}
+static inline void tpk_crashlog_code_range(const void* from, const void* to) { (void)from; (void)to; }
 static inline void tpk_crashlog_progress(void) {}
 static inline void tpk_crashlog_pause(bool paused) { (void)paused; }
 static inline void tpk_crashlog_test_wrapper_fault(void) {}
@@ -52,6 +53,11 @@ void tpk_crashlog_report_stall(void);
 /// restarts the badge. The next start then goes to the launcher
 /// (tpk_crashlog_pending()). Needs CONFIG_FREERTOS_USE_TRACE_FACILITY.
 void tpk_crashlog_watch(void);
+
+/// Code outside flash that belongs in a stall record, such as functions that
+/// run from PSRAM. Name the code only: a range with data in it collects data
+/// pointers. Call it before the stall, best before tpk_crashlog_watch().
+void tpk_crashlog_code_range(const void* from, const void* to);
 
 /// Call on progress: from the event pump, which a pause screen also runs, and
 /// on each file read. Not only from the present call.
