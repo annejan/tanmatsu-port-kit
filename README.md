@@ -243,14 +243,20 @@ tools/shot2png.py shot.raw out.png swap
 A 320x240 picture is 154 KB. The write takes frames: do not read a frame
 rate from a heartbeat that holds a dump.
 
-**The test record.** The heartbeat makes one line every few seconds:
+**The test record.** The heartbeat makes one line every few seconds, here
+with the record's first and last line:
 
 ```
-7513 ms: 60.0 fps, internal 301235 free (least 298700, largest block 262144), PSRAM 30418332 free (least 30410000), stack main 5120 left; <the app's own part>
+start: application ee1a3d2-dirty, built Dec 25 2026 17:53:35, ELF 563935fe6, reset reason 3 (restart by software), internal 355811 free, PSRAM 31421344 free
+6518 ms: 60.1 fps, internal 320679 free (least 311451, largest block 245760), PSRAM 30958804 free (least 30958804), stack main 6900 left; 60.1 shown, 0 replaced, ...
+9067 ms: frame 302
+12759 ms: quitting to the launcher
 ```
 
-"stack main 5120 left" is the fewest free bytes the stack of the task
-`main` ever had. Name the game's task with `tpk_heartbeat_watch_stack()`:
+These lines are from the example's release build on the badge
+(2026-12-25). "stack main 6900 left" is the fewest free bytes the stack of
+the task `main` ever had. The text after the `;` is the app's own part.
+The first line of a run covers the start-up, so its frame rate is low. Name the game's task with `tpk_heartbeat_watch_stack()`:
 a level load that fills the stack shows here before it overflows. A debug
 build has the line in its log. A build without a log makes no line, until
 `tpk_heartbeat_record("/sd/<game>/record.txt")` switches the record on.
