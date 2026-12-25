@@ -23,6 +23,11 @@
 // - A test with nobody at the badge: one word in /sd/tpk-minimal/autorun.txt
 //   ("sizes", "crash", "fault", "foreign", "logstop" or "stall") does the same 2 s after the
 //   start. The file is removed when it is read.
+// - The heartbeat line every 5 s, with the stack the main task has left.
+//   "record" in autorun.txt also writes it to /sd/tpk-minimal/record.txt
+//   every 2 s for 9 s: the test record for a release build, which has no
+//   log. "shot" writes the picture on the panel to /sd/tpk-minimal/shot.raw
+//   (tools/shot2png.py makes a PNG of it).
 //
 // This file is CC0-1.0, to copy into a port. The kit's components are MIT
 // and BSD-2-Clause: the app links no GPL code.
@@ -50,6 +55,7 @@
 #include "tpk_audio_ring.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
+#include "tpk_heartbeat.h"
 #include "tpk_profiler.h"
 #include "tpk_sdlog.h"
 
@@ -180,6 +186,24 @@ static void stop_the_log_under_load(void) {
     tpk_sdlog_flush();
 }
 
+// The example's own part of the heartbeat line: what the panel and the sound
+// ring did since the line before.
+static void beat_extra(char* text, size_t size) {
+    static uint32_t last_shown;
+    static int64_t  last_us;
+    const int64_t   now = esp_timer_get_time();
+    tpk_display_stats_t shown;
+    tpk_display_get_stats(&shown);
+    uint32_t underruns, consumed;
+    tpk_audio_ring_stats(&underruns, &consumed);
+    const float secs = last_us != 0 ? (now - last_us) / 1e6f : 0.0f;
+    snprintf(text, size, "%.1f shown, %lu replaced, %lu flips without signal; ring %lu, %lu underruns",
+             secs > 0.0f ? (shown.presented - last_shown) / secs : 0.0f, (unsigned long)shown.replaced,
+             (unsigned long)shown.signal_timeouts, (unsigned long)tpk_audio_ring_level(), (unsigned long)underruns);
+    last_shown = shown.presented;
+    last_us    = now;
+}
+
 // One word from the trigger file, which is removed: a test that starts again
 // after a crash must not run twice.
 static void read_autorun(char* word, size_t size) {
@@ -202,6 +226,7 @@ static void read_autorun(char* word, size_t size) {
 static void leave(void) {
     tpk_crashlog_pause(true);
     ESP_LOGI(TAG, "Leaving");
+    tpk_heartbeat_quit();  // the record's last line, when there is a record
     tpk_sdlog_flush();
     tpk_audio_stop();
     if (!tpk_display_present_wait_ms(500)) {
@@ -267,7 +292,11 @@ void app_main(void) {
     tpk_crashlog_report_stall();
     tpk_sdlog_flush();
     if (crashed) {
-        // This run only reports the crash of the previous one.
+        // This run only reports the crash of the previous one: in the log,
+        // and in the test record when a test left one.
+        if (have_card) {
+            tpk_heartbeat_note_crash(DATA_DIR "/record.txt");
+        }
         tpk_sdlog_stop();
         bsp_device_restart_to_launcher();
         return;
@@ -280,6 +309,19 @@ void app_main(void) {
             ESP_LOGI(TAG, "AUTORUN %s", autorun);
         }
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), xPortGetCoreID());
+    }
+
+    // The heartbeat: frame rate, heap, and the stack this task has left. In
+    // a build without a log it makes no line, unless a test asks for the
+    // record on the card.
+    tpk_heartbeat_watch_stack(xTaskGetCurrentTaskHandle());
+    tpk_heartbeat_set_extra(beat_extra);
+    tpk_heartbeat_start(5);
+    if (strcmp(autorun, "record") == 0) {
+        tpk_heartbeat_start(2);
+        if (!tpk_heartbeat_record(DATA_DIR "/record.txt")) {
+            ESP_LOGW(TAG, "No test record");
+        }
     }
 
     // Picture
@@ -315,10 +357,7 @@ void app_main(void) {
     static int16_t sound[2 * 1200];  // one frame of stereo at up to 72 kHz
     float          phase      = 0.0f;
     unsigned       frame      = 0;
-    unsigned       made       = 0;  // frames since the last heartbeat
-    unsigned       last_shown = 0;
-    int64_t        beat_us    = esp_timer_get_time();
-    const int64_t  start_us   = beat_us;
+    const int64_t  start_us   = esp_timer_get_time();
     bool           profiling  = have_card;
     int            size       = 0;  // index in sizes[]
 
@@ -372,6 +411,25 @@ void app_main(void) {
                 stop_the_log_under_load();
             } else if (strcmp(autorun, "stall") == 0) {
                 stall_on_purpose();
+            } else if (strcmp(autorun, "shot") == 0) {
+                // The picture that is on the panel, as this app drew it. The
+                // result is in a variable first: a release build has no log.
+                const esp_err_t dumped = tpk_display_dump(DATA_DIR "/shot.raw", false);
+                ESP_LOGI(TAG, "AUTORUN shot: %s", esp_err_to_name(dumped));
+                tpk_heartbeat_note("shot.raw: %s", esp_err_to_name(dumped));
+                leave();
+            } else if (strcmp(autorun, "record") == 0) {
+                // The heartbeat writes the record; a line of the app's own
+                // at 5 s, and the end at 9 s.
+                static bool noted;
+                if (!noted && run_us > 5000000) {
+                    noted = true;
+                    tpk_heartbeat_note("frame %u", frame);
+                }
+                if (run_us > 9000000) {
+                    ESP_LOGI(TAG, "AUTORUN done");
+                    leave();
+                }
             } else if (strcmp(autorun, "sizes") == 0) {
                 // Each size for 2 s, the first one once more, then leave
                 const int step = (int)((run_us - 2000000) / 2000000);
@@ -421,29 +479,12 @@ void app_main(void) {
             }
         }
         frame++;
-        made++;
+        tpk_heartbeat_frame();
 
         const int64_t now = esp_timer_get_time();
         if (profiling && now - start_us > 5000000) {
             profiling = false;
             tpk_profiler_stop(DATA_DIR "/profile.bin");
-        }
-        if (now - beat_us >= 5000000) {
-            tpk_display_stats_t shown;
-            tpk_display_get_stats(&shown);
-            uint32_t underruns, consumed;
-            tpk_audio_ring_stats(&underruns, &consumed);
-            const float secs = (now - beat_us) / 1e6f;
-            ESP_LOGI(TAG,
-                     "%.1f frames/s made, %.1f shown, %lu replaced, %lu flips without signal; ring %lu, %lu "
-                     "underruns; internal %u free, PSRAM %u free",
-                     made / secs, (shown.presented - last_shown) / secs, (unsigned long)shown.replaced,
-                     (unsigned long)shown.signal_timeouts, (unsigned long)tpk_audio_ring_level(),
-                     (unsigned long)underruns, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-            last_shown = shown.presented;
-            made       = 0;
-            beat_us    = now;
         }
     }
 }

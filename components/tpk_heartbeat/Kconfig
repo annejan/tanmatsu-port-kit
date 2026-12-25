@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: heartbeat and test record (tpk_heartbeat)"
+
+config TPK_HEARTBEAT_SECONDS
+    int "Seconds between two lines, when the app names none"
+    range 1 3600
+    default 5
+
+config TPK_HEARTBEAT_TASK_NAME
+    string "Name of the heartbeat task"
+    default "tpk-heartbeat"
+
+config TPK_HEARTBEAT_TASK_CORE
+    int "Core of the heartbeat task"
+    range 0 1
+    default 1
+
+config TPK_HEARTBEAT_TASK_PRIORITY
+    int "Priority of the heartbeat task"
+    default 2
+
+config TPK_HEARTBEAT_TASK_STACK
+    int "Stack of the heartbeat task, in bytes"
+    default 6144
+    help
+        The task formats a line and, with a record, opens a file on the
+        card. It is made only when the app starts the heartbeat or the
+        record.
+
+endmenu

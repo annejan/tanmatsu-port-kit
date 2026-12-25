@@ -32,6 +32,7 @@
 #include "sdkconfig.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "bsp/display.h"
@@ -475,6 +476,8 @@ static TaskHandle_t             present_task = NULL;
 static const uint16_t* volatile pending      = NULL;  // offered, not yet taken
 static layout_t                 pending_layout;        // its size, under mailbox_lock
 static const uint16_t* volatile reading      = NULL;  // the PPA reads it now
+static const uint16_t*          shown        = NULL;  // the last one that went to the panel
+static layout_t                 shown_layout;          // its size, under mailbox_lock
 static portMUX_TYPE             mailbox_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static void present_task_entry(void* arg) {
@@ -493,7 +496,9 @@ static void present_task_entry(void* arg) {
             }
             present_now(picture, &layout);
             taskENTER_CRITICAL(&mailbox_lock);
-            reading = NULL;
+            reading      = NULL;
+            shown        = picture;
+            shown_layout = layout;
             taskEXIT_CRITICAL(&mailbox_lock);
         }
     }
@@ -507,6 +512,8 @@ static void offer(const uint16_t* picture, const layout_t* layout) {
         ESP_LOGW(TAG, "No present task, presenting on the caller's thread");
         present_task = NULL;
         present_now(picture, layout);
+        shown        = picture;
+        shown_layout = *layout;
         return;
     }
     taskENTER_CRITICAL(&mailbox_lock);
@@ -574,4 +581,54 @@ void tpk_display_get_stats(tpk_display_stats_t* out) {
     taskENTER_CRITICAL(&mailbox_lock);
     *out = stats;
     taskEXIT_CRITICAL(&mailbox_lock);
+}
+
+// The dump, for a run with nobody at the badge: proof of the picture when
+// the camera shows nothing. From tanmatsu-descent2 (sdl12_video_dump(),
+// 91934e3): a text line "width height", then the RGB565 pixels as they are
+// in memory. tools/shot2png.py makes a PNG of the file.
+esp_err_t tpk_display_dump_picture(const char* path, const uint16_t* picture, size_t width, size_t height,
+                                   size_t stride, bool hardware_wrote) {
+    if (path == NULL || picture == NULL || width == 0 || height == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (stride == 0) {
+        stride = width;
+    }
+    if (hardware_wrote) {
+        // The PPA or a DMA wrote these pixels: the CPU's cache may hold older
+        // ones. Only whole cache lines can be dropped, and only when no line
+        // is shared with other data: a buffer of tpk_display_alloc_buffer().
+        const size_t bytes = align_up(((height - 1) * stride + width) * sizeof(uint16_t));
+        if ((uintptr_t)picture % BUFFER_ALIGNMENT != 0 ||
+            esp_cache_msync((void*)picture, bytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+            ESP_LOGW(TAG, "Dump of %p: the cache was not refreshed, the pixels can be old", picture);
+        }
+    }
+    FILE* f = fopen(path, "wb");
+    if (f == NULL) {
+        return ESP_FAIL;
+    }
+    bool ok = fprintf(f, "%u %u\n", (unsigned)width, (unsigned)height) > 0;
+    if (stride == width) {
+        ok = ok && fwrite(picture, sizeof(uint16_t), width * height, f) == width * height;
+    } else {
+        for (size_t y = 0; y < height && ok; y++) {
+            ok = fwrite(picture + y * stride, sizeof(uint16_t), width, f) == width;
+        }
+    }
+    ok = fclose(f) == 0 && ok;
+    return ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t tpk_display_dump(const char* path, bool hardware_wrote) {
+    tpk_display_present_wait_ms(500);
+    taskENTER_CRITICAL(&mailbox_lock);
+    const uint16_t* picture = shown;
+    const layout_t  layout  = shown_layout;
+    taskEXIT_CRITICAL(&mailbox_lock);
+    if (picture == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return tpk_display_dump_picture(path, picture, layout.width, layout.height, layout.stride, hardware_wrote);
 }

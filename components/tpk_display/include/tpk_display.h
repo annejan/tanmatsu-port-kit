@@ -94,6 +94,26 @@ typedef struct {
 /// Counts since the start, for a "made N, shown M" line in the heartbeat.
 void tpk_display_get_stats(tpk_display_stats_t* out);
 
+/// Write the picture that went to the panel last to a file on the card, as
+/// the game made it: before the scale and the turn, so the file does not
+/// show those. Proof of the picture in a run with nobody at the badge, when
+/// the camera shows nothing. The file is a text line "width height" and then
+/// the RGB565 pixels; tools/shot2png.py makes a PNG of it. Call it from the
+/// task that draws, so that nothing draws into the picture meanwhile. It
+/// waits for the present task, at most 500 ms, and the write takes frames
+/// (154 KB for 320x240): keep it out of a frame-rate measurement.
+/// `hardware_wrote`: the PPA or a DMA filled the picture (a palette
+/// conversion), not the CPU. The CPU's cache is then refreshed first, which
+/// needs a buffer of tpk_display_alloc_buffer(). ESP_ERR_INVALID_STATE when
+/// no picture was shown yet, ESP_FAIL when the file cannot be written. Works
+/// in a release build: nothing of it is inside a log call.
+esp_err_t tpk_display_dump(const char* path, bool hardware_wrote);
+
+/// As tpk_display_dump(), for a picture the caller names: `width` x `height`
+/// with lines `stride` pixels apart (0: `width`). Does not wait.
+esp_err_t tpk_display_dump_picture(const char* path, const uint16_t* picture, size_t width, size_t height,
+                                   size_t stride, bool hardware_wrote);
+
 #ifdef __cplusplus
 }
 #endif

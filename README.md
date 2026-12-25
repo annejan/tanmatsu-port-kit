@@ -29,11 +29,12 @@ all, also a port whose engine has no licence or a non-free one.
 | Component | What it does | Licence |
 |---|---|---|
 | `tpk_badge_hid` | USB mice, gamepads and keyboards, with presses latched and the pad's buttons named by its numbering | `badge_hid_host.*`: Unlicense OR CC0-1.0. `badge_hid_drivers.*`, build files: MIT |
-| `tpk_display` | Present task: the PPA scales and rotates into the panel's two DPI framebuffers. The flip waits for the refresh signal. An input stride, a mailbox where the newest picture wins, and a size for each picture | MIT |
+| `tpk_display` | Present task: the PPA scales and rotates into the panel's two DPI framebuffers. The flip waits for the refresh signal. An input stride, a mailbox where the newest picture wins, and a size for each picture. A dump of the picture to the card; `tools/shot2png.py` makes a PNG of it | MIT |
 | `tpk_audio` | Audio output task that pulls blocks from the game's mixer | BSD-2-Clause |
 | `tpk_sdlog` | Log to the SD card through a ring buffer and a writer task, with an fsync timer | BSD-2-Clause |
 | `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | MIT |
 | `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
+| `tpk_heartbeat` | Heartbeat line: frame rate, heap, and the stack each named task has left. The same line as a test record on the card, for a build without a log | MIT |
 | `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
@@ -66,7 +67,9 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_display_set_picture_stride(stride)`,
   `tpk_display_set_pixel_aspect(1.2f)` and
   `tpk_display_get_stats()` (pictures shown, pictures replaced, flips
-  without a signal).
+  without a signal). `tpk_display_dump(path, hardware_wrote)` writes the
+  picture that went to the panel last to the card, and
+  `tpk_display_dump_picture()` one that the caller names.
 - `tpk_audio`: `tpk_audio_start(fill_cb)`, `tpk_audio_stop()` and
   `tpk_audio_set_volume()`. The codec rate is `TPK_AUDIO_SAMPLE_RATE`.
 - `tpk_audio_ring`: `tpk_audio_ring_start()` and
@@ -89,6 +92,14 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_crashlog_test_foreign_record()` are for tests of the record. The
   records carry the app's identity (four bytes of the ELF's SHA-256): an
   app drops a record that another app on the badge left.
+- `tpk_heartbeat`: `tpk_heartbeat_start(seconds)`,
+  `tpk_heartbeat_watch_stack(task)` for at most 4 tasks,
+  `tpk_heartbeat_frame()` from the present call and
+  `tpk_heartbeat_set_extra(fn)` for the app's own part of the line.
+  `tpk_heartbeat_record(path)` switches the test record on,
+  `tpk_heartbeat_note(format, ...)` adds a line of the app's own,
+  `tpk_heartbeat_quit()` adds the last line, and
+  `tpk_heartbeat_note_crash(path)` is for the start after a crash.
 - `tpk_profiler`: `tpk_profiler_start(task, core)`,
   `tpk_profiler_stop(path)` and `tpk_profiler_io`. It samples every 10 ms
   at any `CONFIG_FREERTOS_HZ`. For code that runs outside flash (functions
@@ -111,6 +122,8 @@ an engine's `display_init` or `audio_start`.
 | `tpk_audio_ring/src/tpk_audio_ring.c`, `include/tpk_audio_ring.h` | tanmatsu-snes `components/snes/port/snes_port.c` (803052a): the sound ring, `consumed_now()`, `measure_codec_rate()` | taken out of the emulator, so the mixer call became a copy or a callback |
 | `tpk_sdlog/src/tpk_sdlog.c`, `include/tpk_sdlog.h` | tanmatsu-duke3d `components/duke3d/port/sdlog.c`/`.h` (fcb608c) | fsync rule of tanmatsu-redalert `sdlog.c` (60c5825): marked unsynced after a write, synced on a warning, on stop, or 2 s after the last sync |
 | `tpk_crashlog/src/tpk_crashlog.c`, `include/tpk_crashlog.h` | tanmatsu-scummvm `components/scummvm/port/crashlog.c`/`.h` (21f50cc: 2048-word stall scan, 64 addresses printed 8 to a line, the stall-line overflow fix). That file is tanmatsu-descent's (3162f4d) with those fixes. | the release-build stubs became `CONFIG_TPK_CRASHLOG`, on in every build. ScummVM's PSRAM plugin range became a Kconfig option. Added a guard for `configUSE_TRACE_FACILITY` and `tpk_crashlog_previous_reset_crashed()`. A second panic while the record is written keeps the part that is there. The start after a stall goes to the launcher (tanmatsu-quake3 `main/main.c`, 6e1d446). |
+| `tpk_display/src/tpk_display.c`: `tpk_display_dump()`, and `tools/shot2png.py` | tanmatsu-descent2 `components/dxx/port/sdl12_video.c` `sdl12_video_dump()` and `tools/shot2png.py` (91934e3) | the file format is the same. The dump takes the last picture from the present task and honours the stride. The cache is refreshed only when the caller says that hardware wrote the picture. The tool is written anew and needs no Pillow. |
+| `tpk_heartbeat/src/tpk_heartbeat.c`, `include/tpk_heartbeat.h` | the test record of tanmatsu-fodder `components/openfodder/port/of_tanmatsu.cpp` (`testLine()`) and `main/main.c`; the stack left in the heartbeat of tanmatsu-descent2 `components/dxx/port/dxx_tanmatsu.cpp` (91934e3) | written anew as one component with a task of its own. The frame rate has no floating point. The largest free internal block and the reset reason's name are added. |
 | `tpk_profiler/src/tpk_profiler.c`, `include/tpk_profiler.h` | tanmatsu-redalert `components/vanillaconquer/port/profiler.c`/`.h` (1d1ff4c), with the ring of tanmatsu-snes `components/snes/port/profiler.c` (803052a) | renamed |
 | `tools/profile_report.py` | tanmatsu-redalert `tools/profile_report.py` (1d1ff4c) | one path in the docstring |
 | `port-kit.mk` | tanmatsu-snes `Makefile` (8a0f99a) and tanmatsu-c64 `Makefile` (6a1c065), both from Nicolai Electronics' tanmatsu-template | slug length check; refuses serial access for Tanmatsu |
@@ -167,9 +180,12 @@ Each component's `idf_component.yml` lists its registry dependencies:
    after 30 s. The start after that restart reports the stall and goes to
    the launcher, so a stall in the start-up cannot loop
    (`TPK_CRASHLOG_STALL_TO_LAUNCHER`).
+   Then `tpk_heartbeat_watch_stack()` for the game's task and
+   `tpk_heartbeat_start()`. Call `tpk_heartbeat_frame()` from the present
+   call.
 4. Start the audio before the first frame. For a game that makes sound each
    frame, measure the rate and mix at the measured rate.
-5. Exit path: `tpk_crashlog_pause(true)`, stop the audio, call
+5. Exit path: `tpk_crashlog_pause(true)`, `tpk_heartbeat_quit()`, stop the audio, call
    `tpk_display_present_wait_ms(500)`, stop USB (power off only when
    `badge_hid_deinit()` returns `ESP_OK`), flush and stop the log, then
    `bsp_device_restart_to_launcher()`.
@@ -204,6 +220,55 @@ A port whose `linker.lf` moves `.bss` to PSRAM must not move the audio
 buffers there. Check in `application.map` that `.bss.block` (`tpk_audio`)
 and `.bss.ring` (`tpk_audio_ring`) have an internal address (0x4ff…). In the
 example they do.
+
+## A run with nobody at the badge: the picture and the test record
+
+Two things say what a run did when nobody looks and the camera shows
+nothing. Both work in a release build, because none of their work is inside
+a log call. A release build compiles a log call out with its arguments: a
+function that is called in the argument list is then never called.
+
+**The picture.** `tpk_display_dump("/sd/<game>/shot.raw", false)` writes the
+picture that went to the panel last, as the game made it. The file does not
+show the panel's scale and turn. Call it from the task that draws. Pass
+`true` when the PPA or a DMA filled the picture (a palette conversion): the
+CPU's cache is then refreshed first (`esp_cache_msync`, memory to cache),
+which needs a buffer of `tpk_display_alloc_buffer()`. On the PC:
+
+```
+tools/shot2png.py shot.raw            # writes shot.png
+tools/shot2png.py shot.raw out.png swap
+```
+
+A 320x240 picture is 154 KB. The write takes frames: do not read a frame
+rate from a heartbeat that holds a dump.
+
+**The test record.** The heartbeat makes one line every few seconds:
+
+```
+7513 ms: 60.0 fps, internal 301235 free (least 298700, largest block 262144), PSRAM 30418332 free (least 30410000), stack main 5120 left; <the app's own part>
+```
+
+"stack main 5120 left" is the fewest free bytes the stack of the task
+`main` ever had. Name the game's task with `tpk_heartbeat_watch_stack()`:
+a level load that fills the stack shows here before it overflows. A debug
+build has the line in its log. A build without a log makes no line, until
+`tpk_heartbeat_record("/sd/<game>/record.txt")` switches the record on.
+The record then gets:
+
+- `start: ...` with the build, the ELF stamp, the reset reason and the heap;
+- the heartbeat lines;
+- the app's own lines, `tpk_heartbeat_note("picture %d saved", n)`;
+- `quitting to the launcher` from `tpk_heartbeat_quit()`;
+- `start: the run before this one crashed`, from
+  `tpk_heartbeat_note_crash(path)` in the start that follows a crash. It
+  adds the line only when the file is there.
+
+Switch the record on only for a test, when a trigger file on the card asks
+for it. Remove the file before the test: lines are added at the end. The
+file is closed after each line, so a crash loses none. An app that calls
+neither `tpk_heartbeat_start()` nor `tpk_heartbeat_record()` has no task
+and no file, and `tpk_heartbeat_frame()` is one add.
 
 ## What a second fault in the panic handler did
 
@@ -242,6 +307,8 @@ file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
 
 | Word | Key | What it does | What to find |
 |---|---|---|---|
+| `shot` | | writes the picture on the panel to `shot.raw`, then the launcher | `tools/shot2png.py shot.raw` gives the colour bars and the grey ramp |
+| `record` | | the test record in `record.txt`, a line every 2 s for 9 s, then the launcher; also in a release build | `start:` with the reset reason, four heartbeat lines with `stack main`, `frame N`, `quitting to the launcher`. After a `crash` run: `start: the run before this one crashed` |
 | `sizes` | F3 | pictures of 320x240, 160x120 and 320x200, each for 2 s, then the launcher | "AUTORUN done", about 60 frames/s shown, no PPA warning |
 | `crash` | F1 | a store through a null pointer | the next start logs "The previous run crashed" and goes to the launcher |
 | `fault` | | the same, with a second fault while the record is written | also "A second fault cut this record short" |

@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: heartbeat line and test record on the SD card"
+license: "MIT"
+dependencies:
+  idf: ">=6.0"
