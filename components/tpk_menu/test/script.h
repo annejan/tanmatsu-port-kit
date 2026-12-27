@@ -143,8 +143,9 @@ void tpk_menu_port_wait(void) {
 }
 
 // ---- What the player does ------------------------------------------------------
+// (inline: a test that does not use one of these gets no warning for it)
 
-static step_t* script_add(step_kind_t kind) {
+static inline step_t* script_add(step_kind_t kind) {
     if (script_steps >= MAX_STEPS) {
         printf("the script is too long\n");
         exit(1);
@@ -156,7 +157,7 @@ static step_t* script_add(step_kind_t kind) {
 }
 
 // A new test: the script is empty, and nothing is held
-static void script_begin(const char* test) {
+static inline void script_begin(const char* test) {
     // The menu returns on a press: letting go may be left over, nothing else
     for (; script_at < script_steps; script_at++) {
         const step_t* s = &script[script_at];
@@ -176,21 +177,21 @@ static void script_begin(const char* test) {
     script_clock += 1000;  // the menu was closed for a while
 }
 
-static void wait_ms(int ms) {
+static inline void wait_ms(int ms) {
     script_add(S_WAIT)->ms = ms;
 }
 
-static void shot(const char* name) {
+static inline void shot(const char* name) {
     snprintf(script_add(S_SHOT)->name, sizeof(((step_t*)0)->name), "%s", name);
 }
 
 // The test's script_mark(number) is called when the menu has drawn what the
 // steps before this one did
-static void mark(int number) {
+static inline void mark(int number) {
     script_add(S_MARK)->ms = number;
 }
 
-static void nav_event(bsp_input_navigation_key_t key, bool down, uint32_t modifiers) {
+static inline void nav_event(bsp_input_navigation_key_t key, bool down, uint32_t modifiers) {
     step_t* s                          = script_add(S_EVENT);
     s->event.type                      = INPUT_EVENT_TYPE_NAVIGATION;
     s->event.args_navigation.key       = key;
@@ -199,17 +200,17 @@ static void nav_event(bsp_input_navigation_key_t key, bool down, uint32_t modifi
 }
 
 // A key of the badge, pressed and let go
-static void key(bsp_input_navigation_key_t k) {
+static inline void key(bsp_input_navigation_key_t k) {
     nav_event(k, true, 0);
     nav_event(k, false, 0);
 }
 
-static void fn_esc(void) {
+static inline void fn_esc(void) {
     nav_event(BSP_INPUT_NAVIGATION_KEY_ESC, true, BSP_INPUT_MODIFIER_FUNCTION);
     nav_event(BSP_INPUT_NAVIGATION_KEY_ESC, false, BSP_INPUT_MODIFIER_FUNCTION);
 }
 
-static void power(void) {
+static inline void power(void) {
     for (int down = 1; down >= 0; down--) {
         step_t* s                  = script_add(S_EVENT);
         s->event.type              = INPUT_EVENT_TYPE_ACTION;
@@ -218,7 +219,7 @@ static void power(void) {
     }
 }
 
-static void letter(char c) {
+static inline void letter(char c) {
     step_t* s                    = script_add(S_EVENT);
     s->event.type                = INPUT_EVENT_TYPE_KEYBOARD;
     s->event.args_keyboard.ascii = c;
@@ -226,7 +227,7 @@ static void letter(char c) {
 
 // The gamepad with these buttons down: a string of u d l r (D-pad), U D (the
 // stick up and down), a b x y, s (Start), e (Select), h (Home). "": none.
-static void pad_hold(const char* buttons) {
+static inline void pad_hold(const char* buttons) {
     step_t* s = script_add(S_PAD);
     s->pad_in = true;
     s->pad.lx = s->pad.ly = s->pad.rx = s->pad.ry = 128;
@@ -280,17 +281,17 @@ static void pad_hold(const char* buttons) {
 }
 
 // A button of the pad, pressed and let go
-static void pad(const char* buttons) {
+static inline void pad(const char* buttons) {
     pad_hold(buttons);
     pad_hold("");
 }
 
-static void pad_out(void) {
+static inline void pad_out(void) {
     script_add(S_PAD);
 }
 
 // The mouse moves the pointer to a place on the panel
-static void mouse_to(int x, int y) {
+static inline void mouse_to(int x, int y) {
     step_t* s = script_add(S_MOUSE);
     s->dx     = x - script_px;
     s->dy     = y - script_py;
@@ -299,12 +300,12 @@ static void mouse_to(int x, int y) {
 }
 
 // button: 1 left, 2 right
-static void click(int button) {
+static inline void click(int button) {
     step_t* s  = script_add(S_MOUSE);
     s->buttons = s->pressed = (uint8_t)button;
     script_add(S_MOUSE);  // let go
 }
 
-static void wheel(int steps) {
+static inline void wheel(int steps) {
     script_add(S_MOUSE)->wheel = steps;
 }
