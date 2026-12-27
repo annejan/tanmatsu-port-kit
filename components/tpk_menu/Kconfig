@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: menu"
+
+    config TPK_MENU_BADGE
+        bool "The menu reads the BSP's input queue and tpk_badge_hid itself"
+        default y
+        help
+            src/tpk_menu_badge.c: the keys and the power button from the
+            BSP's input queue, a USB gamepad and a USB mouse from
+            tpk_badge_hid. Turn it off in an app with USB code of its own,
+            and write the four functions of tpk_menu_port.h there.
+
+endmenu

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: one menu for the emulators, by keyboard, gamepad and mouse"
+license: "MIT"
+dependencies:
+  idf: ">=6.0"
+  badgeteam/badge-bsp: "^2.0.3"

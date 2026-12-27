@@ -23,7 +23,7 @@ those are files in `port-game/references/`.
 ## Components and licences
 
 Every component is under a permissive licence: MIT or BSD-2-Clause, with
-one file under Unlicense OR CC0-1.0. A port under any licence can use them
+one file under Unlicense OR CC0-1.0 and one font table under OFL-1.1 AND MIT. A port under any licence can use them
 all, also a port whose engine has no licence or a non-free one.
 
 | Component | What it does | Licence |
@@ -36,6 +36,7 @@ all, also a port whose engine has no licence or a non-free one.
 | `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
 | `tpk_heartbeat` | Heartbeat line: frame rate, heap, and the stack each named task has left. The same line as a test record on the card, for a build without a log | MIT |
 | `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
+| `tpk_menu` | One menu for the emulators: rows, options, a file list, a question, an error, a page with the keys. By keyboard, by gamepad and by mouse; the power button closes it. A test on the PC plays it through the BSP's own events | MIT. `src/tpk_menu_font.c` (the letters of Saira Regular as pax-gfx has them): OFL-1.1 AND MIT. `src/tpk_menu_icon.h` (the launcher's sign of the F1 key): MIT, Nicolai Electronics |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
 
@@ -106,6 +107,16 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   copied to PSRAM), call `tpk_profiler_code_range(from, to)` before the
   start, or those functions are missing from the backtraces.
 
+- `tpk_menu`: `tpk_menu_init(&config)` with the machine's name, a function
+  that hands out an 800 x 480 picture and one that shows it, and optional
+  ones for the volume keys and for the wait. Then `tpk_menu_list(title,
+  rows, count, &row)`, `tpk_menu_ask(title, head, text, yes)`,
+  `tpk_menu_keys()` and `tpk_menu_pick(path, size, types)`: each waits for
+  the player and returns `TPK_CHOOSE`, `TPK_LEFT`, `TPK_RIGHT`, `TPK_BACK`
+  or `TPK_CLOSE`. `tpk_menu_note(text, error)` puts a line in the bottom
+  bar, `tpk_menu_list_show()` draws a list without waiting, and
+  `tpk_menu_device()` says which device opened the menu. See "The menu".
+
 `badge_hid_*` keeps its names, because konsool-HID and the ports share the
 code. Every other name has the `tpk_` prefix, so that no name collides with
 an engine's `display_init` or `audio_start`.
@@ -126,12 +137,17 @@ an engine's `display_init` or `audio_start`.
 | `tpk_heartbeat/src/tpk_heartbeat.c`, `include/tpk_heartbeat.h` | the test record of tanmatsu-fodder `components/openfodder/port/of_tanmatsu.cpp` (`testLine()`) and `main/main.c`; the stack left in the heartbeat of tanmatsu-descent2 `components/dxx/port/dxx_tanmatsu.cpp` (91934e3) | written anew as one component with a task of its own. The frame rate has no floating point. The largest free internal block and the reset reason's name are added. |
 | `tpk_profiler/src/tpk_profiler.c`, `include/tpk_profiler.h` | tanmatsu-redalert `components/vanillaconquer/port/profiler.c`/`.h` (1d1ff4c), with the ring of tanmatsu-snes `components/snes/port/profiler.c` (803052a) | renamed |
 | `tools/profile_report.py` | tanmatsu-redalert `tools/profile_report.py` (1d1ff4c) | one path in the docstring |
+| `tpk_menu/src/tpk_menu.c`, `tpk_menu_draw.c`, `tpk_menu_badge.c`, `include/` | written for the kit, after the design in `emulator-menu-design/DESIGN.md` (rows, order, rules). The gamepad's directions and the repeat of a held key as in tanmatsu-picodrive `main/input.c` (8e1af2e); the mouse's travel as in tanmatsu-openttd `usb_mouse.c` | The look is that of the Commodore 64 app's menu (badgeteam/tanmatsu-c64, `main/src/menuoverlay/Theme.hpp` and `MenuController.cpp`, GPL-3.0-or-later): its colours and measurements, none of its code |
+| `tpk_menu/src/tpk_menu_font.c` | pax-gfx 1.1.2 (robotman2412/pax-graphics d0e7d4e, MIT), `src/fonts/font_bitmap_sairaregular.c`: Saira Regular, Copyright 2020 The Saira Project Authors, OFL-1.1 | drawn by pax-gfx on the PC at 18 (one to one) and at 22 (scaled), each letter kept as 4 bits a pixel (`tools/make_font.c`) |
+| `tpk_menu/src/tpk_menu_icon.h` | Nicolai-Electronics/tanmatsu-launcher `fat/tanmatsu/icons/f1.png` (98acfb4, MIT) | its colour and its mask at 4 bits a pixel (`tools/make_icon.py`) |
 | `port-kit.mk` | tanmatsu-snes `Makefile` (8a0f99a) and tanmatsu-c64 `Makefile` (6a1c065), both from Nicolai Electronics' tanmatsu-template | slug length check; refuses serial access for Tanmatsu |
 | `examples/minimal/` | the scaffold of tanmatsu-snes (8a0f99a): `Makefile`, `CMakeLists.txt`, `sdkconfigs/`, `partition_tables/16M.csv` | Tanmatsu only, no Konsool |
 
 All siblings are by Anne Jan Brouwer, except the files that name other
-authors: `badge_hid_host.*` (Espressif Systems, Badge.Team) and
-`badge_hid_drivers.*` (chegewara, Badge.Team). Every file keeps the licence
+authors: `badge_hid_host.*` (Espressif Systems, Badge.Team),
+`badge_hid_drivers.*` (chegewara, Badge.Team), `tpk_menu_font.c` (The Saira
+Project Authors, Julian Scheffers) and `tpk_menu_icon.h` (Nicolai
+Electronics). Every file keeps the licence
 it had, but for the three components and the tool that went from
 GPL-3.0-or-later to MIT ("Components and licences").
 
@@ -275,6 +291,83 @@ for it. Remove the file before the test: lines are added at the end. The
 file is closed after each line, so a crash loses none. An app that calls
 neither `tpk_heartbeat_start()` nor `tpk_heartbeat_record()` has no task
 and no file, and `tpk_heartbeat_frame()` is one add.
+
+## The menu
+
+`tpk_menu` is one menu for every emulator, so that the power button, the
+pad's buttons and the mouse do the same in each. The game stands still
+while it shows. Each call waits for the player and returns what they did;
+the app does it, makes its rows again and calls again:
+
+```c
+static tpk_menu_config_t menu = {
+    .machine = "Mega Drive",
+    .picture = free_menu_picture,  // an 800 x 480 RGB565 picture that the panel does not hold
+    .show    = show_menu_picture,  // tpk_display_present_async_sized(picture, 800, 480, 800)
+    .volume  = volume_step,        // the volume keys
+};
+tpk_menu_init(&menu);
+...
+int row = 0;
+for (;;) {
+    const tpk_row_t rows[] = {
+        {.label = "Back to the game"},
+        {.label = "Save", .value = slot_text, .change = true},
+        {.label = "Options"},
+        {.label = "Leave"},
+    };
+    const tpk_did_t did = tpk_menu_list(game_name, rows, 4, &row);
+    if (did == TPK_CLOSE || did == TPK_BACK) break;  // back to the game
+    ...
+}
+```
+
+- **Keys.** Up and Down move and go round. Left and Right change a value
+  (`TPK_LEFT`, `TPK_RIGHT` on a row with `change`), or turn a page in a
+  long list. Enter or a space bar chooses. Esc or Backspace goes back. The
+  power button, or Esc with Fn, closes the menu from every page
+  (`TPK_CLOSE`). F1 shows the page with the keys. The volume keys call
+  `volume`. A letter or a digit jumps to the next row that starts with it.
+- **Gamepad.** The D-pad or the left stick moves, the bottom button
+  chooses, the right button goes back, Home or Select with Start closes.
+- **Mouse.** The row under the pointer is the chosen one. A click chooses;
+  on a value it changes it, on `<` back. The wheel moves the chosen row,
+  the right button goes back.
+- **A key that is held** comes again after 400 ms, then every 100 ms, and
+  from one second on every 30 ms. It stops at the end of a list and at
+  once when it is let go.
+- **A list** keeps two rows in sight past the chosen one, and stands
+  where it was when the player comes back. A step draws only the rows
+  that changed: each picture is remembered by what is in it, so the app
+  must hand out its pictures for the menu only while the menu shows. In a
+  list of 500 names with 13 on a page, a step is 47,045 pixels and a step
+  that moves the list 299,613, against 409,079 for the whole page (the
+  test prints them).
+- **The bottom bar** shows the keys of the device that was used last, or
+  the `help` of the chosen row, or a note (`tpk_menu_note()`).
+- **Opening the menu is the app's own line**, in the place where it reads
+  its keys. The menu takes what is in the BSP's queue while it shows: an
+  app that keeps a table of the keys that are down forgets them when it
+  opens the menu, since their releases go to the menu. A button that is
+  down when the menu opens is not a press there.
+- **The look** is all in `src/tpk_menu_draw.c`, with its colours and
+  measurements in one table at the top. It is the look of the Commodore
+  64 app's menu. The letters are Saira Regular in the pixels that pax-gfx
+  has for it, so the menu needs no pax-gfx: a page with the same words
+  drawn by pax-gfx and by `tpk_menu` is the same in every pixel of its
+  rows.
+- **It needs** `CONFIG_TPK_BADGE_HID_NO_NAVIGATION=y` (the default), or a
+  gamepad's moves come twice. An app with USB code of its own turns
+  `CONFIG_TPK_MENU_BADGE` off and writes the four functions of
+  `tpk_menu_port.h`.
+- **The test** runs on the PC, through the BSP's own event structure and
+  `tpk_badge_hid`'s own report: `components/tpk_menu/test/run.sh
+  [folder for pictures]`, with `TPK_MANAGED` set to an app's
+  `managed_components`. A small app with a console's rows is played by the
+  keys only, by a gamepad only and by a mouse only; then the rules one by
+  one and a list of 500 names. Every picture that was drawn in parts is
+  compared with the whole page drawn anew. `test/script.h` is the scripted
+  badge: an app's own menu can be tested with it too.
 
 ## What a second fault in the panic handler did
 
