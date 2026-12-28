@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: software rasteriser for 3D games, on both cores"
+license: "MIT"
+dependencies:
+  idf: ">=6.0"

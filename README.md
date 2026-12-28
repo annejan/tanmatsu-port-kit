@@ -36,6 +36,7 @@ all, also a port whose engine has no licence or a non-free one.
 | `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
 | `tpk_heartbeat` | Heartbeat line: frame rate, heap, and the stack each named task has left. The same line as a test record on the card, for a build without a log | MIT |
 | `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
+| `tpk_raster` | Software rasteriser for 3D games: textured polygons with perspective, mip levels, light, lightmaps, a depth buffer, holes, blending and addition, in bands of lines that both cores take in turn. Uses the P4's vector instructions. In this form it has not run on the badge yet | MIT |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
 
@@ -48,6 +49,14 @@ in the history of each file in those ports, and none of their code lines
 is in an engine's source. The copies in those ports stay
 GPL-3.0-or-later, as published. A copy of the kit from before that date
 stays under the licence it had.
+
+`tpk_raster` was GPL-3.0-or-later until 2026-12-28: it is the rasteriser of
+tanmatsu-descent3, a port of a GPL engine, with one routine from
+tanmatsu-quake3 (`vec_lit_p()`). Its author is the only copyright holder of
+both and put it under MIT here. Checked before the change in the same way:
+one author in the history of the files in both ports, and none of the
+rasteriser's code lines is in the source of Descent 3. The copies in those
+ports stay GPL-3.0-or-later. No other file of theirs changed its licence.
 
 Every file has an SPDX header. `REUSE.toml` covers the files that cannot
 have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
@@ -106,6 +115,15 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   copied to PSRAM), call `tpk_profiler_code_range(from, to)` before the
   start, or those functions are missing from the backtraces.
 
+- `tpk_raster`: `tpk_raster_list_init()` and `tpk_raster_band_init()` get
+  the memory whose size `tpk_raster_list_bytes()` and
+  `tpk_raster_band_bytes()` name. For each picture
+  `tpk_raster_list_begin(list, w, h)`, `tpk_raster_add(list, corners, n, face)`
+  for each polygon, `tpk_raster_window()` and `tpk_raster_new_depth()` where
+  the game needs them, then `tpk_raster_draw(list, band, &next, picture)` on
+  each core. `tpk_raster_forget(list, texels)` before a texture goes.
+  `tpk_raster_test(scratch)` once at the start.
+
 `badge_hid_*` keeps its names, because konsool-HID and the ports share the
 code. Every other name has the `tpk_` prefix, so that no name collides with
 an engine's `display_init` or `audio_start`.
@@ -125,6 +143,7 @@ an engine's `display_init` or `audio_start`.
 | `tpk_display/src/tpk_display.c`: `tpk_display_dump()`, and `tools/shot2png.py` | tanmatsu-descent2 `components/dxx/port/sdl12_video.c` `sdl12_video_dump()` and `tools/shot2png.py` (91934e3) | the file format is the same. The dump takes the last picture from the present task and honours the stride. The cache is refreshed only when the caller says that hardware wrote the picture. The tool is written anew and needs no Pillow. |
 | `tpk_heartbeat/src/tpk_heartbeat.c`, `include/tpk_heartbeat.h` | the test record of tanmatsu-fodder `components/openfodder/port/of_tanmatsu.cpp` (`testLine()`) and `main/main.c`; the stack left in the heartbeat of tanmatsu-descent2 `components/dxx/port/dxx_tanmatsu.cpp` (91934e3) | written anew as one component with a task of its own. The frame rate has no floating point. The largest free internal block and the reset reason's name are added. |
 | `tpk_profiler/src/tpk_profiler.c`, `include/tpk_profiler.h` | tanmatsu-redalert `components/vanillaconquer/port/profiler.c`/`.h` (1d1ff4c), with the ring of tanmatsu-snes `components/snes/port/profiler.c` (803052a) | renamed |
+| `tpk_raster/src/tpk_raster.cpp`, `include/tpk_raster.h` | tanmatsu-descent3 `components/descent3/port/plugin/d3_raster.cpp`/`.h` and the two structs of `d3_draw.h` (4d2d9e6), whose `lit_p()` is `vec_lit_p()` of tanmatsu-quake3 `components/softgl/raster_vec.h` (6cef1c7) | a C interface that knows no game. The play build's depth ranges and windows are settings, not `#ifdef`s. The caller gives the memory, the size of the picture and the nearest distance. New: addition, textures up to 256x256 (128x128 before), `tpk_raster_forget()`. The self test makes its own noise. |
 | `tools/profile_report.py` | tanmatsu-redalert `tools/profile_report.py` (1d1ff4c) | one path in the docstring |
 | `port-kit.mk` | tanmatsu-snes `Makefile` (8a0f99a) and tanmatsu-c64 `Makefile` (6a1c065), both from Nicolai Electronics' tanmatsu-template | slug length check; refuses serial access for Tanmatsu |
 | `examples/minimal/` | the scaffold of tanmatsu-snes (8a0f99a): `Makefile`, `CMakeLists.txt`, `sdkconfigs/`, `partition_tables/16M.csv` | Tanmatsu only, no Konsool |
@@ -132,7 +151,7 @@ an engine's `display_init` or `audio_start`.
 All siblings are by Anne Jan Brouwer, except the files that name other
 authors: `badge_hid_host.*` (Espressif Systems, Badge.Team) and
 `badge_hid_drivers.*` (chegewara, Badge.Team). Every file keeps the licence
-it had, but for the three components and the tool that went from
+it had, but for the four components and the tool that went from
 GPL-3.0-or-later to MIT ("Components and licences").
 
 ## Pinning the kit in a port
@@ -276,6 +295,41 @@ file is closed after each line, so a crash loses none. An app that calls
 neither `tpk_heartbeat_start()` nor `tpk_heartbeat_record()` has no task
 and no file, and `tpk_heartbeat_frame()` is one add.
 
+## The rasteriser
+
+A picture is a list of convex polygons, in pixels with 1/w at each corner.
+Each core draws bands of 12 lines in internal memory and copies them to the
+picture. Solid faces are drawn from the last to the first with a depth test,
+so a game that lists from far to near pays little for what is hidden. Then
+come the faces with holes, the blended ones and those that add, in their
+order.
+
+- Memory: 422 kB for a list of 2,600 polygons, in PSRAM, and 29 kB for the
+  band of each core, in internal memory. With two lists the game fills one
+  while the other core draws the picture before.
+- Textures: 1555 or 4444, a power of two on each side, 2 to 256 wide and 1
+  to 256 high, with the smaller levels behind the first. A texture is read
+  from where it is: keep the levels small enough for the cache.
+- Clip at the near plane first. The rest is cut here.
+- `depths = 8`: `tpk_raster_new_depth()` is a clear of the depth buffer
+  without a clear, for a cockpit or a map over the world.
+
+Proof so far, all on a PC. `components/tpk_raster/test/host_test.cpp` checks
+the C code: each size of texture texel by texel, a wall in perspective,
+addition, depth, windows, and 6,000 random pictures with the address
+sanitizer, equal from one thread and from two. Against tanmatsu-descent3's
+rasteriser, 10 captured frames of the game and 6,000 random lists are equal
+byte for byte, with one depth range and with eight. In a simulator of the
+badge's processor, with the badge's compiler, the 10 frames are equal too,
+the vector code gave the results of the C code in every row of
+`tpk_raster_test()`, and a picture of 400x240 costs 32.2 ms on one core
+against 32.0 ms before the change.
+
+**It has not run on the badge in this form.** Descent 3's own copy has. Log
+the result of `tpk_raster_test()` in each port: 0 is a pass, and with any
+other number the C code draws, slower but right. The word `raster` in the
+example's trigger file does it with nobody at the badge.
+
 ## What a second fault in the panic handler did
 
 ESP-IDF counts the entries of its panic handler and restarts without a word
@@ -315,6 +369,7 @@ file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
 |---|---|---|---|
 | `shot` | | writes the picture on the panel to `shot.raw`, then the launcher | `tools/shot2png.py shot.raw` gives the colour bars and the grey ramp |
 | `record` | | the test record in `record.txt`, a line every 2 s for 9 s, then the launcher; also in a release build | `start:` with the reset reason, four heartbeat lines with `stack main`, `frame N`, `quitting to the launcher`. After a `crash` run: `start: the run before this one crashed` |
+| `raster` | | compares the rasteriser's vector code with C, draws a room for 240 pictures on one core and then on both, then the launcher | `RASTER rows that differ from C: 0` with the time of a picture, and `raster.raw` for `tools/shot2png.py` |
 | `sizes` | F3 | pictures of 320x240, 160x120 and 320x200, each for 2 s, then the launcher | "AUTORUN done", about 60 frames/s shown, no PPA warning |
 | `crash` | F1 | a store through a null pointer | the next start logs "The previous run crashed" and goes to the launcher |
 | `fault` | | the same, with a second fault while the record is written | also "A second fault cut this record short" |

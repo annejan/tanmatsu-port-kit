@@ -28,6 +28,8 @@
 //   every 2 s for 9 s: the test record for a release build, which has no
 //   log. "shot" writes the picture on the panel to /sd/tpk-minimal/shot.raw
 //   (tools/shot2png.py makes a PNG of it).
+// - "raster" in autorun.txt compares the rasteriser's vector code with C and
+//   draws a room for 4 s, on this core alone and with the other one.
 //
 // This file is CC0-1.0, to copy into a port. The kit's components are MIT
 // and BSD-2-Clause: the app links no GPL code.
@@ -57,6 +59,7 @@
 #include "tpk_display.h"
 #include "tpk_heartbeat.h"
 #include "tpk_profiler.h"
+#include "tpk_raster.h"
 #include "tpk_sdlog.h"
 
 static char const TAG[] = "minimal";
@@ -184,6 +187,134 @@ static void stop_the_log_under_load(void) {
     ESP_LOGW(TAG, "LOGSTOP %d rounds done, a stop took %d to %d ms, %d above 1 s, %u bytes of heap free", rounds,
              (int)(shortest / 1000), (int)(longest / 1000), slow, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_flush();
+}
+
+// ---- "raster": a room with textures of 256 x 256, and a light that is added ----
+static struct {
+    tpk_raster_list_t list;
+    tpk_raster_band_t band[2];
+    int*              next;
+    uint16_t*         picture;
+    TaskHandle_t      other, caller;
+} raster;
+
+static void raster_other_core(void* arg) {
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        tpk_raster_draw(&raster.list, &raster.band[1], raster.next, raster.picture);
+        xTaskNotifyGive(raster.caller);
+    }
+}
+
+// One wall of the room: its corners are around the eye, which is at (0, 0, 0). Cuts at the near plane, then projects.
+static void raster_wall(const float at[4][3], const tpk_raster_face_t* face, float light) {
+    static const float  uv[4][2] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}};
+    tpk_raster_corner_t cut[8];
+    int                 n = 0;
+    for (int i = 0; i < 4; i++) {
+        const int   o  = (i + 1) & 3;
+        const float za = at[i][2], zb = at[o][2], near = 0.6f;
+        if (za >= near) {
+            cut[n++] = (tpk_raster_corner_t){at[i][0], at[i][1], za, uv[i][0], uv[i][1], 0, 0, light, light, light};
+        }
+        if ((za >= near) != (zb >= near)) {
+            const float t = (near - za) / (zb - za);
+            cut[n++]      = (tpk_raster_corner_t){at[i][0] + (at[o][0] - at[i][0]) * t,
+                                                  at[i][1] + (at[o][1] - at[i][1]) * t,
+                                                  near,
+                                                  uv[i][0] + (uv[o][0] - uv[i][0]) * t,
+                                                  uv[i][1] + (uv[o][1] - uv[i][1]) * t,
+                                                  0,
+                                                  0,
+                                                  light,
+                                                  light,
+                                                  light};
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        cut[i].q = 1.0f / cut[i].q;
+        cut[i].x = PIC_W / 2 + cut[i].x * cut[i].q * (PIC_W / 2);
+        cut[i].y = PIC_H / 2 - cut[i].y * cut[i].q * (PIC_W / 2);
+    }
+    if (n >= 3) {
+        tpk_raster_add(&raster.list, cut, n, face);
+    }
+}
+
+static void raster_test(uint16_t* const* pictures) {
+    const tpk_raster_config_t config  = TPK_RASTER_CONFIG_DEFAULT();
+    const unsigned            differ  = tpk_raster_test(pictures[0]);
+    uint16_t*                 texture = heap_caps_malloc(256 * 256 * 2, MALLOC_CAP_SPIRAM);
+    void*                     lists   = heap_caps_aligned_alloc(64, tpk_raster_list_bytes(&config), MALLOC_CAP_SPIRAM);
+    raster.next                       = heap_caps_malloc(sizeof(int), MALLOC_CAP_INTERNAL);
+    raster.caller                     = xTaskGetCurrentTaskHandle();
+    bool ok = texture != NULL && lists != NULL && raster.next != NULL;
+    for (int i = 0; i < 2 && ok; i++) {
+        void* band = heap_caps_aligned_alloc(64, tpk_raster_band_bytes(&config), MALLOC_CAP_INTERNAL);
+        ok         = band != NULL;
+        if (ok) {
+            tpk_raster_band_init(&raster.band[i], &config, band);
+        }
+    }
+    if (!ok || xTaskCreatePinnedToCore(raster_other_core, "raster", 4096, NULL, 5, &raster.other, 1 - xPortGetCoreID()) != pdPASS) {
+        ESP_LOGE(TAG, "No memory for the rasteriser");
+        return;
+    }
+    tpk_raster_list_init(&raster.list, &config, lists);
+    for (int y = 0; y < 256; y++) {  // stones of 32 texels with a line of mortar, and a shade that shows each quarter
+        for (int x = 0; x < 256; x++) {
+            const int  row    = y / 32;
+            const bool mortar = y % 32 < 2 || (x + row % 2 * 16) % 32 < 2;
+            const int  c      = mortar ? 8 : 16 + (x * 7 + y * 13) % 5 + (x > 127) * 6;
+            texture[y * 256 + x] = (uint16_t)(0x8000 | c << 10 | (c - (y > 127) * 6) << 5 | c * 2 / 3);
+        }
+    }
+    int64_t us[2] = {0, 0};
+    for (int frame = 0; frame < 240; frame++) {
+        const bool        both = frame >= 120;
+        const float       a = (float)frame * 0.05f, s = sinf(a), c = cosf(a);
+        tpk_raster_face_t stone = {.texture = texture, .width = 256, .height = 256, .levels = 1, .alpha = 1, .depth = true};
+        tpk_raster_face_t glow  = {.levels = 1, .alpha = 1, .depth = true, .add = true};
+        uint16_t*         pic   = pictures[frame % 3];
+        while (tpk_display_picture_busy(pic)) {
+            vTaskDelay(1);
+        }
+        tpk_raster_list_begin(&raster.list, PIC_W, PIC_H);
+        for (int side = 0; side < 6; side++) {
+            static const float corner[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+            float              at[4][3];
+            for (int i = 0; i < 4; i++) {
+                const float p = corner[i][0] * 4, q = corner[i][1] * 4;
+                // four walls, the floor and the ceiling, turned around the eye
+                const float x = side < 4 ? (side == 0 ? p : side == 1 ? 4 : side == 2 ? -p : -4) : p;
+                const float z = side < 4 ? (side == 0 ? 4 : side == 1 ? -p : side == 2 ? -4 : p) : (side == 4 ? -q : q);
+                const float y = side < 4 ? q : side == 4 ? -4 : 4;
+                at[i][0] = x * c - z * s, at[i][1] = y, at[i][2] = x * s + z * c;
+            }
+            raster_wall(at, &stone, side < 4 ? 1.0f : 0.6f);
+        }
+        const float light[4][3] = {{-1, 1, 2.5f}, {1, 1, 2.5f}, {1, -1, 2.5f}, {-1, -1, 2.5f}};
+        raster_wall(light, &glow, 0.25f);
+        raster.picture      = pic;
+        *raster.next        = 0;
+        const int64_t start = esp_timer_get_time();
+        if (both) {
+            xTaskNotifyGive(raster.other);
+        }
+        tpk_raster_draw(&raster.list, &raster.band[0], raster.next, pic);
+        if (both) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        }
+        us[both] += esp_timer_get_time() - start;
+        tpk_display_present_async(pic);
+        tpk_heartbeat_frame();
+        tpk_crashlog_progress();
+    }
+    ESP_LOGI(TAG, "RASTER rows that differ from C: %u; a picture of %dx%d: %d us on one core, %d us on two", differ, PIC_W, PIC_H,
+             (int)(us[0] / 120), (int)(us[1] / 120));
+    tpk_heartbeat_note("raster: %u rows differ, %d us, %d us on two cores", differ, (int)(us[0] / 120), (int)(us[1] / 120));
+    ESP_LOGI(TAG, "RASTER picture: %s", esp_err_to_name(tpk_display_dump(DATA_DIR "/raster.raw", false)));
 }
 
 // The example's own part of the heartbeat line: what the panel and the sound
@@ -417,6 +548,10 @@ void app_main(void) {
                 const esp_err_t dumped = tpk_display_dump(DATA_DIR "/shot.raw", false);
                 ESP_LOGI(TAG, "AUTORUN shot: %s", esp_err_to_name(dumped));
                 tpk_heartbeat_note("shot.raw: %s", esp_err_to_name(dumped));
+                leave();
+            } else if (strcmp(autorun, "raster") == 0) {
+                raster_test(pictures);
+                ESP_LOGI(TAG, "AUTORUN done");
                 leave();
             } else if (strcmp(autorun, "record") == 0) {
                 // The heartbeat writes the record; a line of the app's own
