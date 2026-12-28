@@ -879,6 +879,50 @@ static void test_rules(void) {
         CHECK(tpk_menu_list("Clicks", options, 20, &row) == TPK_RIGHT && row == fit - 1);
         if (row != fit - 1) printf("  the second click was on row %d, the first on %d\n", row, fit - 1);
     }
+
+    // A click with no pointer on the screen chooses nothing: it shows the
+    // pointer, and the row under it. (The mouse's wheel click opened the
+    // menu and the player clicks again: the pointer's place from the time
+    // before is on a row, and in an app that row can be "Leave".)
+    {
+        tpk_row_t        rows[6];
+        static char      labels[6][24];
+        for (int i = 0; i < 6; i++) {
+            snprintf(labels[i], sizeof(labels[i]), "Row %d", i);
+            rows[i] = (tpk_row_t){.label = labels[i]};
+        }
+        const tpk_page_t model = {.rows = rows, .count = 6};
+        tpk_menu_init(&config);
+        script_begin("a click with no pointer");
+        wait_ms(30);
+        mouse_row(&model, 4, TPK_PART_ROW);    // the pointer shows, on the fifth row
+        key(BSP_INPUT_NAVIGATION_KEY_UP);      // the keys: the pointer is gone
+        wait_ms(30);
+        click(1);                              // nobody sees where: it only shows the pointer
+        wait_ms(30);
+        click(1);                              // now it is a choice
+        row = 0;
+        CHECK(tpk_menu_list("Blind", rows, 6, &row) == TPK_CHOOSE && row == 4);
+    }
+
+    // A pad's button that is down since the game is no press, also when a
+    // key waits in the queue at the menu's first look. (The look ended at
+    // the key, before the pad was read: the next look took Home for new.)
+    {
+        tpk_row_t rows[3] = {{.label = "One"}, {.label = "Two"}, {.label = "Xylophone"}};
+        tpk_menu_init(&config);
+        script_begin("a button held from the game, and a key");
+        script_usb.pad                 = true;
+        script_usb.report.valid        = true;
+        script_usb.report.lx = script_usb.report.ly = script_usb.report.rx = script_usb.report.ry = 128;
+        script_usb.report.buttons.home = 1;  // held, and no step of the script: it was down before
+        letter('x');
+        wait_ms(100);
+        key(BSP_INPUT_NAVIGATION_KEY_ESC);
+        row = 0;
+        CHECK(tpk_menu_list("Held", rows, 3, &row) == TPK_BACK && row == 2);
+        memset(&script_usb, 0, sizeof(script_usb));
+    }
     script_begin("end");
 }
 

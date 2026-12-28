@@ -279,6 +279,16 @@ static act_t next_act(void) {
         m.wheel                            = 0;
     }
 
+    // On such a look the pad and the mouse are read before a key can end
+    // the look: else the next look, which is not a first one, would take a
+    // button that is still held from the game for a press, and the mouse's
+    // way since the last menu for a move.
+    tpk_menu_usb_t usb;
+    if (fresh) {
+        tpk_menu_port_usb(&usb);
+        m.pad_down = pad_bits(&usb);
+    }
+
     bsp_input_event_t event;
     while (tpk_menu_port_event(&event)) {
         const act_t act = from_event(&event);
@@ -287,8 +297,9 @@ static act_t next_act(void) {
         }
     }
 
-    tpk_menu_usb_t usb;
-    tpk_menu_port_usb(&usb);
+    if (!fresh) {
+        tpk_menu_port_usb(&usb);
+    }
     const uint32_t pad = pad_bits(&usb);
     if (!fresh) {
         m.pad_new   |= pad & ~m.pad_down;
@@ -311,8 +322,12 @@ static act_t next_act(void) {
         const bool left  = (m.mouse_new & 1) != 0;
         m.mouse_new     &= left ? ~1 : ~2;
         m.device         = TPK_MOUSE;
+        // A click with no pointer on the screen chooses nothing: nobody saw
+        // where it would land (the menu's last row, after a wheel click
+        // opened it). It shows the pointer and the row under it.
+        const bool blind = left && !m.pointer;
         m.pointer        = true;
-        return left ? A_CLICK : A_BACK;
+        return !left ? A_BACK : blind ? A_POINT : A_CLICK;
     }
     if (m.wheel != 0) {
         const bool up  = m.wheel > 0;
