@@ -815,6 +815,44 @@ static void test_rules(void) {
         CHECK(tpk_menu_list("Note", rows, MENU_ROWS, &row) == TPK_CHOOSE && row == 1);
         CHECK(picture_sum() != with);
     }
+
+    // A list that is longer than the page, and a list under one of its
+    // rows: back from that one, the long list stands as it was, not moved
+    // to fit its chosen row anew
+    {
+        static tpk_row_t options[20], under[3];
+        static char      labels[20][24];
+        for (int i = 0; i < 20; i++) {
+            snprintf(labels[i], sizeof(labels[i]), "Option %d", i + 1);
+            options[i].label = labels[i];
+        }
+        under[0].label = under[1].label = under[2].label = "A name";
+        const tpk_page_t model = {.rows = options, .count = 20};
+        const int        fit   = tpk_menu_rows_fit(&model);
+        tpk_menu_init(&config);
+        script_begin("a list under a long list");
+        wait_ms(30);
+        for (int i = 0; i < 15; i++) key(BSP_INPUT_NAVIGATION_KEY_DOWN);  // the list moves
+        for (int i = 0; i < 3; i++) key(BSP_INPUT_NAVIGATION_KEY_UP);     // and stays where it is
+        key(BSP_INPUT_NAVIGATION_KEY_RETURN);
+        row = 0;
+        CHECK(tpk_menu_list("Options", options, 20, &row) == TPK_CHOOSE && row == 12);
+        script_begin("a list under a long list: under it");
+        wait_ms(30);
+        key(BSP_INPUT_NAVIGATION_KEY_ESC);
+        int under_row = 0;
+        CHECK(tpk_menu_list("Names", under, 3, &under_row) == TPK_BACK);
+        // A click on the first row of the page says where the list stands
+        script_begin("a list under a long list: back");
+        wait_ms(30);
+        mouse_to(400, 20);
+        mouse_row(&model, 0, TPK_PART_ROW);
+        shot("list-under-list");
+        click(1);
+        CHECK(tpk_menu_list("Options", options, 20, &row) == TPK_CHOOSE);
+        CHECK(row == 15 - fit + 1 + 2);  // row 16 was two rows before the edge
+        if (row != 15 - fit + 1 + 2) printf("  the list stands at row %d\n", row);
+    }
     script_begin("end");
 }
 

@@ -341,7 +341,9 @@ for (;;) {
   late is not made up for. These are the values of the Commodore 64
   app's list, which the owner tried by hand.
 - **A list** keeps two rows in sight past the chosen one, and stands
-  where it was when the player comes back. Left and Right turn a page,
+  where it was when the player comes back: each of an app's lists has a
+  place of its own, by its title, so a long page of options does not move
+  when the list of one of its rows closes. Left and Right turn a page,
   less one row to keep one's place, and the chosen row keeps its place
   on the page. A step draws only the rows
   that changed: each picture is remembered by what is in it, so the app

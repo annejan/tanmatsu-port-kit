@@ -104,8 +104,7 @@ static struct {
     char               letter;
     const char*        note;
     bool               note_error;
-    int                first;            // the first row on the page: of a list,
-    int                first_key;        // of the keys,
+    int                first_key;        // the first row on the page: of the keys,
     int                first_file;       // of the files,
     int                file_row;         // with the row that was chosen there
     char               file_dir[300];    // in this folder,
@@ -117,10 +116,37 @@ static struct {
     int file_depth;           // as far as the player came down through them
 } m = {.px = TPK_MENU_W / 2, .py = TPK_MENU_H / 2};
 
+// Where each of the app's lists stood, by its title and its length: a list
+// that the player comes back to from a page under it stands as it was. (One
+// place for all lists moved a long page of options when the list of a row
+// of it had closed.) The title is told by where it is kept, not by its text.
+#define PLACES 8
+static struct {
+    const char* title;
+    int         count;
+    int         first;  // the first row on the page
+} places[PLACES];
+static int places_next;
+
+static int* place_of(const char* title, int count) {
+    for (int i = 0; i < PLACES; i++) {
+        if (places[i].title == title && places[i].count == count) {
+            return &places[i].first;
+        }
+    }
+    int* first                = &places[places_next].first;
+    places[places_next].title = title;
+    places[places_next].count = count;
+    places_next               = (places_next + 1) % PLACES;
+    *first                    = 0;
+    return first;
+}
+
 void tpk_menu_init(tpk_menu_config_t* config) {
     m.config = config;
     // No list stands anywhere yet
-    m.first = m.first_key = m.first_file = m.file_row = m.file_depth = 0;
+    m.first_key = m.first_file = m.file_row = m.file_depth = 0;
+    memset(places, 0, sizeof(places));
     m.file_dir[0] = m.file_asked[0] = m.file_gave[0] = '\0';
 }
 
@@ -571,7 +597,8 @@ static bool jump_to_letter(const tpk_row_t* rows, int count, int* row) {
 
 void tpk_menu_list_show(const char* title, const tpk_row_t* rows, int count, int row) {
     tpk_page_t page = {.title = title, .rows = rows, .count = count, .chosen = row};
-    page.first = m.first = first_for(&page, m.first, count, row);
+    int* first = place_of(title, count);
+    page.first = *first = first_for(&page, *first, count, row);
     show(&page);
 }
 
@@ -583,11 +610,12 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
     if (*row < 0 || *row >= count) {
         *row = 0;
     }
-    bool draw = true;
+    int* first = place_of(title, count);
+    bool draw  = true;
     for (;;) {
         if (draw) {
             page.chosen = *row;
-            page.first = m.first = first_for(&page, m.first, count, *row);
+            page.first = *first = first_for(&page, *first, count, *row);
             show(&page);
             draw = false;
         }
@@ -603,7 +631,7 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
                     return act == A_LEFT ? TPK_LEFT : TPK_RIGHT;
                 }
                 if (count > tpk_menu_rows_fit(&page)) {
-                    draw |= move_row(act, row, &m.first, count, tpk_menu_rows_fit(&page));
+                    draw |= move_row(act, row, first, count, tpk_menu_rows_fit(&page));
                 }
                 break;
             case A_CHOOSE:
@@ -644,7 +672,7 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
                 draw = true;
                 break;
             default:
-                draw |= move_row(act, row, &m.first, count, tpk_menu_rows_fit(&page));
+                draw |= move_row(act, row, first, count, tpk_menu_rows_fit(&page));
                 break;
         }
     }

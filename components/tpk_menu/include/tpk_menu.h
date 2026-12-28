@@ -83,6 +83,9 @@ void tpk_menu_device(tpk_device_t device);
 // is held stops at the end. In a list that is longer than the page, Left and
 // Right turn a page (less one row, to keep one's place) on a row without
 // `change`. Returns what the player did; TPK_BACK at once for no rows.
+// A list that is longer than the page stands where it was when it is called
+// again with the same `title` (the same pointer) and count, also after
+// another list was shown under it.
 tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int* row);
 
 // The same page, drawn once, without waiting: for the moment that the card
