@@ -388,8 +388,12 @@ for (;;) {
   `tools/make_mark.py three > main/mark.h` writes a mark: own, simple
   shapes (three buttons, four buttons, a flat pad, a handheld, a disk, a
   prompt, a heart), no maker's logo. Without them the menu is the common
-  blue with no mark: to try both, an app changes one line. Take a colour
-  with a contrast of 4.5 to 1 or more on the chosen row's ground
+  blue with no mark. **The emulators use the common blue**: PicoDrive and
+  the Amiga emulator set neither, so that every machine's menu looks the
+  same. They were tried with a colour and a mark each (gold with three
+  buttons, orange with a disk), and one colour for all was chosen on
+  2026-12-28. The option stays for an app that is no emulator. Take a
+  colour with a contrast of 4.5 to 1 or more on the chosen row's ground
   (`1F242E`). Red is for errors only: it stands on the ground and on the
   bars, never on a row.
 - **It needs** `CONFIG_TPK_BADGE_HID_NO_NAVIGATION=y` (the default), or a
