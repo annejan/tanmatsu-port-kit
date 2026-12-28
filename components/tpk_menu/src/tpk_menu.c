@@ -661,6 +661,10 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
                 const int at = tpk_menu_row_at(&page, m.px, m.py, &part);
                 if (at >= 0) {
                     *row = at;
+                    // Still the row under the pointer: when the app shows
+                    // this list again with the value changed, it must not
+                    // move, or the next click is on another row
+                    m.pointed = true;
                     return part == TPK_PART_LESS ? TPK_LEFT : part == TPK_PART_MORE ? TPK_RIGHT : TPK_CHOOSE;
                 }
                 break;

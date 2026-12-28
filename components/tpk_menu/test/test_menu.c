@@ -853,6 +853,32 @@ static void test_rules(void) {
         CHECK(row == 15 - fit + 1 + 2);  // row 16 was two rows before the edge
         if (row != 15 - fit + 1 + 2) printf("  the list stands at row %d\n", row);
     }
+
+    // A click on the value of the last row that shows changes it, and the
+    // app shows the list again: it does not move to give that row two rows
+    // of context, so a second click in the same place is the same row
+    {
+        static tpk_row_t options[20];
+        for (int i = 0; i < 20; i++) {
+            options[i] = (tpk_row_t){.label = "An option", .value = "off", .change = true};
+        }
+        const tpk_page_t model = {.rows = options, .count = 20};
+        const int        fit   = tpk_menu_rows_fit(&model);
+        tpk_menu_init(&config);
+        script_begin("a click at the edge of a list");
+        wait_ms(30);
+        mouse_to(400, 20);
+        mouse_row(&model, fit - 1, TPK_PART_MORE);
+        click(1);
+        row = 0;
+        CHECK(tpk_menu_list("Clicks", options, 20, &row) == TPK_RIGHT && row == fit - 1);
+        options[row].value = "on";
+        script_begin("a click at the edge of a list: again");
+        wait_ms(30);
+        click(1);
+        CHECK(tpk_menu_list("Clicks", options, 20, &row) == TPK_RIGHT && row == fit - 1);
+        if (row != fit - 1) printf("  the second click was on row %d, the first on %d\n", row, fit - 1);
+    }
     script_begin("end");
 }
 
