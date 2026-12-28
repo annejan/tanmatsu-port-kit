@@ -333,11 +333,15 @@ for (;;) {
 - **Mouse.** The row under the pointer is the chosen one. A click chooses;
   on a value it changes it, on `<` back. The wheel moves the chosen row,
   the right button goes back.
-- **A key that is held** comes again after 400 ms, then every 100 ms, and
-  from one second on every 30 ms. It stops at the end of a list and at
-  once when it is let go.
+- **A key that is held** comes again after 350 ms, then every 90 ms, and
+  from 1.2 seconds on every 35 ms. It stops at the end of a list (a new
+  press goes round) and at once when it is let go. A step that comes
+  late is not made up for. These are the values of the Commodore 64
+  app's list, which the owner tried by hand.
 - **A list** keeps two rows in sight past the chosen one, and stands
-  where it was when the player comes back. A step draws only the rows
+  where it was when the player comes back. Left and Right turn a page,
+  less one row to keep one's place, and the chosen row keeps its place
+  on the page. A step draws only the rows
   that changed: each picture is remembered by what is in it, so the app
   must hand out its pictures for the menu only while the menu shows. In a
   list of 500 names with 13 on a page, a step is 47,045 pixels and a step
@@ -356,6 +360,16 @@ for (;;) {
   has for it, so the menu needs no pax-gfx: a page with the same words
   drawn by pax-gfx and by `tpk_menu` is the same in every pixel of its
   rows.
+- **A machine's own touch**, both optional: `accent`, one colour in
+  place of the blue (the chosen row's bar, the values, the scrollbar), and
+  `mark`, 24 x 24 pixels before the machine's name, in that colour.
+  `tools/make_mark.py three > main/mark.h` writes a mark: own, simple
+  shapes (three buttons, four buttons, a flat pad, a handheld, a disk, a
+  prompt, a heart), no maker's logo. Without them the menu is the common
+  blue with no mark: to try both, an app changes one line. Take a colour
+  with a contrast of 4.5 to 1 or more on the chosen row's ground
+  (`1F242E`). Red is for errors only: it stands on the ground and on the
+  bars, never on a row.
 - **It needs** `CONFIG_TPK_BADGE_HID_NO_NAVIGATION=y` (the default), or a
   gamepad's moves come twice. An app with USB code of its own turns
   `CONFIG_TPK_MENU_BADGE` off and writes the four functions of

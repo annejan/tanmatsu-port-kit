@@ -17,9 +17,12 @@
 //   the right button goes back, Home or Select with Start closes.
 // - Mouse: the row under the pointer is the chosen one, a click chooses, the
 //   wheel moves, the right button goes back.
-// - A direction that is held comes again after 400 ms, then every 100 ms,
-//   and from one second on every 30 ms. It stops at the end of a list (a new
-//   press goes round) and at once when the key is let go.
+// - A direction that is held comes again after 350 ms, then every 90 ms,
+//   and from 1.2 seconds on every 35 ms. It stops at the end of a list (a
+//   new press goes round) and at once when the key is let go. These are the
+//   values of the Commodore 64 app's list, which the owner tried by hand.
+// - Left and Right turn a page of a long list, less one row to keep one's
+//   place. A letter or a digit jumps to the next name that starts with it.
 // - A list keeps two rows in sight past the chosen one, and stands where it
 //   was when the player comes back to it.
 // - A step draws only what changed: each picture the app hands out is
@@ -38,6 +41,13 @@
 #include "tpk_menu_port.h"
 
 // ---- Input -------------------------------------------------------------------
+
+// A direction that is held: this long before it comes again, then at one
+// pace, and from REPEAT_FAST_AFTER_MS on at a faster one
+#define REPEAT_DELAY_MS      350
+#define REPEAT_STEP_MS       90
+#define REPEAT_FAST_AFTER_MS 1200
+#define REPEAT_FAST_STEP_MS  35
 
 typedef enum {
     A_NONE,
@@ -71,6 +81,9 @@ enum {
     PAD_CLOSE  = 64
 };
 
+// How many folders deep the lists above the one that shows are remembered
+#define ABOVE_MAX 8
+
 static struct {
     tpk_menu_config_t* config;
     tpk_device_t       device;  // used last
@@ -100,8 +113,8 @@ static struct {
     char               file_gave[300];   // or got this one
     struct {
         int first, row;
-    } file_above[8];  // and where the lists of the folders above it stood,
-    int file_depth;   // as far as the player came down through them
+    } file_above[ABOVE_MAX];  // and where the lists of the folders above it stood,
+    int file_depth;           // as far as the player came down through them
 } m = {.px = TPK_MENU_W / 2, .py = TPK_MENU_H / 2};
 
 void tpk_menu_init(tpk_menu_config_t* config) {
@@ -301,16 +314,22 @@ static act_t next_act(void) {
         m.pad_new = 0;
     }
 
-    // A direction that is held comes again: after 400 ms, then every 100 ms,
-    // and from a second on every 30 ms
+    // A direction that is held comes again. The next time is counted from
+    // the time this one was due, so the pace holds between two looks of
+    // 10 ms; one that comes more than a step late is not made up for, so
+    // however slow the drawing is, letting go leaves nothing to come.
     const uint32_t held = m.held | (m.pad_down & (DIR_UP | DIR_DOWN | DIR_LEFT | DIR_RIGHT));
     if (held == 0 || held != m.repeat_bits) {
         m.repeat_bits  = held;
         m.repeat_since = now;
-        m.repeat_at    = now + 400;
+        m.repeat_at    = now + REPEAT_DELAY_MS;
     } else if ((int32_t)(now - m.repeat_at) >= 0) {
-        m.repeat_at = now + (now - m.repeat_since >= 1000 ? 30 : 100);
-        m.repeated  = true;
+        const uint32_t step  = now - m.repeat_since >= REPEAT_FAST_AFTER_MS ? REPEAT_FAST_STEP_MS : REPEAT_STEP_MS;
+        m.repeat_at         += step;
+        if ((int32_t)(now - m.repeat_at) >= 0) {
+            m.repeat_at = now + step;
+        }
+        m.repeated = true;
         return (held & DIR_UP) ? A_UP : (held & DIR_DOWN) ? A_DOWN : (held & DIR_LEFT) ? A_LEFT : A_RIGHT;
     }
 
@@ -367,6 +386,8 @@ static void pointer_pixels(uint16_t* picture, holds_t* h, bool save) {
 
 static void show(tpk_page_t* page) {
     page->machine    = m.config->machine;
+    page->accent     = m.config->accent;
+    page->mark       = m.config->mark;
     page->device     = m.device;
     page->hint_keys  = m.config->keys != NULL;
     page->note       = m.note;
@@ -381,6 +402,7 @@ static void show(tpk_page_t* page) {
         sum_text(sum_text(sum_text(sum_text(2166136261u, page->machine), page->title), page->head), page->text);
     frame =
         sum_int(sum_int(sum_int(sum_int(sum_int(frame, page->error), page->dense), page->keys != NULL), count), fit);
+    frame                 = sum_int(sum_int(frame, (int)page->accent), page->mark != NULL);
     const uint32_t bottom = sum_int(
         sum_int(sum_int(sum_int(sum_text(sum_text(2166136261u, page->note), help), page->note_error), page->device),
                 page->hint_keys),
@@ -466,11 +488,13 @@ static void show(tpk_page_t* page) {
 }
 
 // The first row of a page, moved as little as shows the chosen row with two
-// rows past it in sight. A row that the pointer chose is in sight already:
-// the list stays as it is under the pointer.
+// rows past it in sight (three on a page of 16 rows or more, fewer on a very
+// short one). A row that the pointer chose is in sight already: the list
+// stays as it is under the pointer.
 static int first_for(const tpk_page_t* page, int first, int count, int row) {
     const int fit     = tpk_menu_rows_fit(page);
-    const int context = m.pointed ? 0 : fit >= 9 ? 2 : fit >= 5 ? 1 : 0;
+    const int wide    = fit >= 16 ? 3 : 2;
+    const int context = m.pointed ? 0 : wide < (fit - 1) / 2 ? wide : (fit - 1) / 2;
     if (row >= 0 && row < first + context) first = row - context;
     if (row > first + fit - 1 - context) first = row - fit + 1 + context;
     if (first > count - fit) first = count - fit;
@@ -490,9 +514,13 @@ static void done_something(act_t act, bool* draw) {
 }
 
 // What the moving keys do to the chosen row of `count`. Up and Down go
-// round, but a key that is held stops at the end. True: the row moved.
-static bool move_row(act_t act, int* row, int count, int fit) {
+// round, but a key that is held stops at the end. A page is the rows that
+// show less one, and the list moves with it (*first; first_for() keeps it
+// inside the list), so the chosen row keeps its place on the page. True:
+// the row moved.
+static bool move_row(act_t act, int* row, int* first, int count, int fit) {
     const int before = *row;
+    const int page   = fit > 1 ? fit - 1 : 1;
     switch (act) {
         case A_UP:
             *row = *row > 0 ? *row - 1 : m.repeated ? 0 : count - 1;
@@ -502,11 +530,13 @@ static bool move_row(act_t act, int* row, int count, int fit) {
             break;
         case A_LEFT:
         case A_PAGE_UP:
-            *row = *row - fit < 0 ? 0 : *row - fit;
+            *row    = *row - page < 0 ? 0 : *row - page;
+            *first -= page;
             break;
         case A_RIGHT:
         case A_PAGE_DOWN:
-            *row = *row + fit > count - 1 ? count - 1 : *row + fit;
+            *row    = *row + page > count - 1 ? count - 1 : *row + page;
+            *first += page;
             break;
         case A_FIRST:
             *row = 0;
@@ -547,6 +577,9 @@ void tpk_menu_list_show(const char* title, const tpk_row_t* rows, int count, int
 
 tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int* row) {
     tpk_page_t page = {.title = title, .rows = rows, .count = count};
+    if (count <= 0) {
+        return TPK_BACK;  // nothing to choose
+    }
     if (*row < 0 || *row >= count) {
         *row = 0;
     }
@@ -570,7 +603,7 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
                     return act == A_LEFT ? TPK_LEFT : TPK_RIGHT;
                 }
                 if (count > tpk_menu_rows_fit(&page)) {
-                    draw |= move_row(act, row, count, tpk_menu_rows_fit(&page));
+                    draw |= move_row(act, row, &m.first, count, tpk_menu_rows_fit(&page));
                 }
                 break;
             case A_CHOOSE:
@@ -611,7 +644,7 @@ tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int
                 draw = true;
                 break;
             default:
-                draw |= move_row(act, row, count, tpk_menu_rows_fit(&page));
+                draw |= move_row(act, row, &m.first, count, tpk_menu_rows_fit(&page));
                 break;
         }
     }
@@ -654,7 +687,8 @@ tpk_did_t tpk_menu_ask(const char* title, const char* head, const char* text, co
                 break;
             }
         } else if (act == A_UP || act == A_DOWN || act == A_WHEEL_UP || act == A_WHEEL_DOWN) {
-            draw |= move_row(act, &row, count, count);
+            int first  = 0;  // both rows show
+            draw      |= move_row(act, &row, &first, count, count);
         } else if (act == A_REDRAW) {
             draw = true;
         }
@@ -687,8 +721,8 @@ tpk_did_t tpk_menu_keys(void) {
         const int before = first;
         if (act == A_UP || act == A_WHEEL_UP) first--;
         if (act == A_DOWN || act == A_WHEEL_DOWN) first++;
-        if (act == A_LEFT || act == A_PAGE_UP) first -= fit;
-        if (act == A_RIGHT || act == A_PAGE_DOWN) first += fit;
+        if (act == A_LEFT || act == A_PAGE_UP) first -= fit > 1 ? fit - 1 : 1;
+        if (act == A_RIGHT || act == A_PAGE_DOWN) first += fit > 1 ? fit - 1 : 1;
         if (act == A_FIRST) first = 0;
         if (act == A_LAST) first = last;
         if (first < 0) first = 0;
@@ -950,21 +984,30 @@ tpk_did_t tpk_menu_pick(char* path, size_t size, const char* types) {
                         snprintf(dir + len, sizeof(dir) - len, "/%.*s", (int)strlen(name) - 1, name);
                         want[0] = '\0';
                         leave   = true;
-                        // Where this list stands, for the way back up
-                        if (m.file_depth < 8) {
-                            m.file_above[m.file_depth].first = m.first_file;
-                            m.file_above[m.file_depth].row   = row;
+                        // Where this list stands, for the way back up. Deeper
+                        // than the table: the top one is forgotten.
+                        if (m.file_depth == ABOVE_MAX) {
+                            memmove(&m.file_above[0], &m.file_above[1], (ABOVE_MAX - 1) * sizeof(m.file_above[0]));
+                            m.file_depth--;
                         }
-                        m.file_depth = m.file_depth < 8 ? m.file_depth + 1 : 0;
+                        m.file_above[m.file_depth].first = m.first_file;
+                        m.file_above[m.file_depth].row   = row;
+                        m.file_depth++;
+                    } else {
+                        tpk_menu_note("The names of these folders are too long together", true);
+                        draw = true;
                     }
                 } else if (strlen(dir) + strlen(name) + 2 <= size) {
                     snprintf(path, size, "%s/%s", dir, name);
                     snprintf(m.file_gave, sizeof(m.file_gave), "%s", path);
                     names_free(&names);
                     return TPK_CHOOSE;
+                } else {
+                    tpk_menu_note("This name is too long", true);
+                    draw = true;
                 }
             } else {
-                draw |= move_row(act, &row, names.count, fit);
+                draw |= move_row(act, &row, &m.first_file, names.count, fit);
             }
         }
     }

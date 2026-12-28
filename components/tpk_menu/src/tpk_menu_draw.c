@@ -12,6 +12,10 @@
 // values in a column of their own, a thin scrollbar, and a bottom bar that
 // says what the keys do. Its colours and measurements are used here; its
 // code is not. The letters are Saira Regular (tpk_menu_font.c).
+//
+// An app may give its machine one colour in place of the blue, and one small
+// mark before the machine's name (tpk_menu_config_t). Everything else is the
+// same in every app.
 
 #include "tpk_menu_draw.h"
 #include <string.h>
@@ -34,7 +38,7 @@ static const struct {
     int               row_roomy;     // a row on a page with few rows
     int               roomy_rows;    // "few": up to this many
     int               row_dense;     // a row of a long list: files, keys
-    int               mark_w;        // the blue bar at the left of the chosen row
+    int               chosen_w;      // the bar at the left of the chosen row
     int               value_x;       // where the values start
     int               scroll_w;      // the scrollbar
     int               scroll_inset;  // and its room to the edges
@@ -42,6 +46,7 @@ static const struct {
     int               text_line;     // and from line to line of the text under it
     int               keys_badge_x;  // the page with the keys: the second
     int               keys_pad_x;    // and the third column
+    int               mark_gap;      // from the machine's mark to its name
     const tpk_face_t* body;          // rows, values, the bottom bar
     const tpk_face_t* title;         // the top bar, a question
 } look = {
@@ -51,7 +56,10 @@ static const struct {
     .hairline = 0x2A303B,
     .text     = 0xE8EAED,
     .quiet    = 0x98A2B3,
-    .accent   = 0x5A8DEE,
+    .accent   = 0x5A8DEE,  // the common blue; a page may bring its own
+    // Red is for errors only, and stands on the ground and on the bars. On
+    // the chosen row (`raised`) it would be 4.1 to 1: too little. Use EC5F63
+    // there if an error ever must stand on a row.
     .danger   = 0xE5484D,
 
     .top_h        = 56,
@@ -61,7 +69,7 @@ static const struct {
     .row_roomy    = 40,
     .roomy_rows   = 9,
     .row_dense    = 28,
-    .mark_w       = 4,
+    .chosen_w     = 4,
     .value_x      = 400,
     .scroll_w     = 4,
     .scroll_inset = 8,
@@ -69,6 +77,7 @@ static const struct {
     .text_line    = 26,
     .keys_badge_x = 230,
     .keys_pad_x   = 500,
+    .mark_gap     = 10,
     .body         = &tpk_menu_face_18,
     .title        = &tpk_menu_face_22,
 };
@@ -122,6 +131,21 @@ static void dot(uint16_t* pic, uint32_t colour, int x, int y, int part) {
     if (x >= 0 && x < W && y >= 0 && y < H && part > 0) {
         COUNT(1);
         blend(pic + y * W + x, colour, part);
+    }
+}
+
+// The machine's colour, or the common one
+static uint32_t accent(const tpk_page_t* page) {
+    return page->accent != 0 ? page->accent : look.accent;
+}
+
+// The machine's mark, its top left corner at x, y
+static void mark(uint16_t* pic, uint32_t colour, int x, int y, const uint8_t* bits) {
+    for (int j = 0; j < TPK_MENU_MARK; j++) {
+        for (int i = 0; i < TPK_MENU_MARK; i++) {
+            const uint8_t two = bits[(j * TPK_MENU_MARK + i) / 2];
+            dot(pic, colour, x + i, y + j, i & 1 ? two & 15 : two >> 4);
+        }
     }
 }
 
@@ -411,6 +435,10 @@ static void frame(uint16_t* pic, const tpk_page_t* page, const place_t* p) {
     if (page->machine != NULL) {
         right -= text_width(look.body, page->machine);
         draw_text(pic, look.body, look.quiet, right, (look.top_h - look.body->height) / 2, page->machine);
+        if (page->mark != NULL) {
+            right -= look.mark_gap + TPK_MENU_MARK;
+            mark(pic, accent(page), right, (look.top_h - TPK_MENU_MARK) / 2, page->mark);
+        }
         right -= 24;
     }
     if (page->title != NULL) {
@@ -453,7 +481,7 @@ static void slot(uint16_t* pic, const tpk_page_t* page, const place_t* p, int at
     // The chosen row: a little lighter, with a bar down its left edge
     rect(pic, chosen ? look.raised : look.ground, 0, y, W, p->pitch);
     if (chosen) {
-        rect(pic, look.accent, 0, y, look.mark_w, p->pitch);
+        rect(pic, accent(page), 0, y, look.chosen_w, p->pitch);
     }
     if (index >= p->count) {
         return;
@@ -476,7 +504,7 @@ static void slot(uint16_t* pic, const tpk_page_t* page, const place_t* p, int at
         return;
     }
     draw_fit(pic, look.body, look.text, look.side, text_y, row->label, look.value_x - look.side - 40);
-    const int end = draw_fit(pic, look.body, row->quiet ? look.quiet : look.accent, look.value_x, text_y, row->value,
+    const int end = draw_fit(pic, look.body, row->quiet ? look.quiet : accent(page), look.value_x, text_y, row->value,
                              edge - look.value_x - 22);
     if (chosen && row->change) {
         // Left and Right change it
@@ -495,7 +523,7 @@ static void scrollbar(uint16_t* pic, const tpk_page_t* page, const place_t* p) {
     int       thumb = track * p->fit / p->count;
     if (thumb < 16) thumb = 16;
     rect(pic, look.hairline, x, p->top + look.scroll_inset, look.scroll_w, track);
-    rect(pic, look.accent, x, p->top + look.scroll_inset + (track - thumb) * page->first / (p->count - p->fit),
+    rect(pic, accent(page), x, p->top + look.scroll_inset + (track - thumb) * page->first / (p->count - p->fit),
          look.scroll_w, thumb);
 }
 

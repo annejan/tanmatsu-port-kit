@@ -61,7 +61,17 @@ typedef struct {
     const tpk_key_row_t* keys;              // the page that F1 shows. NULL: none
     int                  key_count;
     const char*          root;  // the file list's top folder. NULL: "/sd"
+    // The machine's own touch; without these the menu is the common blue
+    // and has no mark.
+    uint32_t             accent;  // 0xRRGGBB: the bar of the chosen row, the values, the scrollbar. 0: the common blue
+    const uint8_t*       mark;    // before the machine's name, in the accent colour: TPK_MENU_MARK_BYTES. NULL: none
 } tpk_menu_config_t;
+
+// A mark is TPK_MENU_MARK pixels wide and high, row by row, 4 bits a pixel
+// (0: nothing, 15: all of the colour), the left pixel of two in the high
+// half of a byte. tools/make_mark.py writes one.
+#define TPK_MENU_MARK       24
+#define TPK_MENU_MARK_BYTES (TPK_MENU_MARK * TPK_MENU_MARK / 2)
 
 void tpk_menu_init(tpk_menu_config_t* config);
 
@@ -71,7 +81,8 @@ void tpk_menu_device(tpk_device_t device);
 
 // Rows. *row is the chosen row, in and out. Up and Down go round; a key that
 // is held stops at the end. In a list that is longer than the page, Left and
-// Right turn a page on a row without `change`. Returns what the player did.
+// Right turn a page (less one row, to keep one's place) on a row without
+// `change`. Returns what the player did; TPK_BACK at once for no rows.
 tpk_did_t tpk_menu_list(const char* title, const tpk_row_t* rows, int count, int* row);
 
 // The same page, drawn once, without waiting: for the moment that the card

@@ -17,6 +17,8 @@ typedef enum {
 
 typedef struct {
     const char*          machine;  // top bar, right
+    uint32_t             accent;   // 0: the look's own
+    const uint8_t*       mark;     // before the machine's name; NULL: none
     const char*          title;    // top bar, left
     // Above the rows: a question or an error, and lines of quiet text under it
     const char*          head;

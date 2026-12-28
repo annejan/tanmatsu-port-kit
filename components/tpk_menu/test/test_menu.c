@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "mark_three.h"  // made by run.sh with tools/make_mark.py
 #include "script.h"
 #include "tpk_menu_draw.h"
 
@@ -554,11 +555,12 @@ static void test_rules(void) {
     key(BSP_INPUT_NAVIGATION_KEY_BACKSPACE);
     play("backspace", "closed; ");
 
-    // A key that is held comes again after 400 ms, then every 100 ms:
-    // 650 ms held is the press and three more
+    // A key that is held comes again after 350 ms, then every 90 ms:
+    // 540 ms held is the press and three more (at 350, 440 and 530). A
+    // later start or a slower pace gives two.
     begin("repeat");
     nav_event(BSP_INPUT_NAVIGATION_KEY_DOWN, true, 0);
-    wait_ms(650);
+    wait_ms(540);
     nav_event(BSP_INPUT_NAVIGATION_KEY_DOWN, false, 0);
     wait_ms(600);  // let go: nothing more
     key(BSP_INPUT_NAVIGATION_KEY_RETURN);
@@ -569,7 +571,7 @@ static void test_rules(void) {
     // The same with the pad's stick
     begin("repeat by the stick");
     pad_hold("D");
-    wait_ms(650);
+    wait_ms(540);
     pad_hold("");
     wait_ms(600);
     pad("a");
@@ -816,6 +818,112 @@ static void test_rules(void) {
     script_begin("end");
 }
 
+// ---- A machine's own colour and mark -----------------------------------------------
+
+// The pixels of a colour in the picture that shows, from row y0 up to y1
+static int pixels_of(uint32_t rgb, int y0, int y1) {
+    const uint16_t c = (uint16_t)((rgb >> 8 & 0xF800) | (rgb >> 5 & 0x07E0) | (rgb >> 3 & 0x001F));
+    int            n = 0;
+    for (int i = y0 * TPK_MENU_W; i < y1 * TPK_MENU_W; i++) {
+        n += script_shown[i] == c;
+    }
+    return n;
+}
+
+static void test_touch(void) {
+    enum {
+        BLUE = 0x5A8DEE,
+        GOLD = 0xD6BC5A,
+        TOP  = 56
+    };
+    tpk_row_t rows[OPTION_ROWS];
+    option_rows(rows);
+    tpk_menu_init(&config);
+    script_begin("touch");
+    // Without one: the common blue, in the chosen row's bar and the values, and no mark
+    tpk_menu_list_show("Options", rows, OPTION_ROWS, 1);
+    CHECK(pixels_of(BLUE, TOP, TPK_MENU_H) > 136 && pixels_of(BLUE, 0, TOP) == 0);
+    CHECK(pixels_of(GOLD, 0, TPK_MENU_H) == 0);
+    // A mark alone is in the common blue: three discs of some 30 pixels each
+    config.mark = mark_three;
+    tpk_menu_list_show("Options", rows, OPTION_ROWS, 1);
+    const int blue_mark = pixels_of(BLUE, 0, TOP);
+    CHECK(blue_mark > 60 && blue_mark < 120);
+    // With a colour of its own: no blue is left, and the mark has the colour
+    config.accent   = GOLD;
+    const int blues = pixels_of(BLUE, TOP, TPK_MENU_H);
+    tpk_menu_list_show("Options", rows, OPTION_ROWS, 1);
+    script_save("touch-gold");
+    CHECK(pixels_of(BLUE, 0, TPK_MENU_H) == 0);
+    CHECK(pixels_of(GOLD, TOP, TPK_MENU_H) == blues);
+    CHECK(pixels_of(GOLD, 0, TOP) == blue_mark);
+    // The scrollbar of a list too
+    static tpk_row_t list[40];
+    for (int i = 0; i < 40; i++) list[i].label = "A row";
+    tpk_menu_list_show("List", list, 40, 5);
+    CHECK(pixels_of(BLUE, 0, TPK_MENU_H) == 0);
+    CHECK(pixels_of(GOLD, TOP, TPK_MENU_H) > 136 + 4 * 16);  // the chosen row's bar, and the scrollbar's thumb
+    // And back
+    config.accent = 0;
+    config.mark   = NULL;
+    tpk_menu_list_show("Options", rows, OPTION_ROWS, 1);
+    CHECK(pixels_of(GOLD, 0, TPK_MENU_H) == 0 && pixels_of(BLUE, 0, TOP) == 0);
+    CHECK(pixels_of(BLUE, TOP, TPK_MENU_H) == blues);
+    // The app may change it while the menu shows: the pictures that hold
+    // the page in the old colour are drawn anew (the build compares each
+    // picture with the whole page)
+    script_begin("touch: changed while the menu shows");
+    wait_ms(30);
+    key(BSP_INPUT_NAVIGATION_KEY_RETURN);
+    key(BSP_INPUT_NAVIGATION_KEY_RETURN);
+    key(BSP_INPUT_NAVIGATION_KEY_RETURN);
+    int row = 1;
+    CHECK(tpk_menu_list("Options", rows, OPTION_ROWS, &row) == TPK_CHOOSE);
+    config.accent = GOLD;
+    config.mark   = mark_three;
+    for (int i = 0; i < 2; i++) {
+        CHECK(tpk_menu_list("Options", rows, OPTION_ROWS, &row) == TPK_CHOOSE);
+        CHECK(pixels_of(BLUE, 0, TPK_MENU_H) == 0 && pixels_of(GOLD, 0, TOP) == blue_mark);
+    }
+    config.accent = 0;
+    config.mark   = NULL;
+    script_begin("end");
+}
+
+// ---- What cannot be -----------------------------------------------------------------
+
+static int  reds;  // pixels in the colour for errors in the bottom bar, at the script's mark
+static void take_reds(int number) {
+    (void)number;
+    reds = pixels_of(0xE5484D, TPK_MENU_H - 40, TPK_MENU_H);
+}
+
+static void test_edges(void) {
+    char path[400];
+    tpk_menu_init(&config);
+    // No rows: back at once, without a look at the input
+    script_begin("no rows");
+    int row = 0;
+    CHECK(tpk_menu_list("Empty", NULL, 0, &row) == TPK_BACK);
+    // A file whose path does not fit what the app gave: it is not chosen,
+    // and the page says why
+    script_begin("a name too long");
+    script_mark = take_reds;
+    wait_ms(30);
+    key(BSP_INPUT_NAVIGATION_KEY_DOWN);  // from "..": the one file there
+    key(BSP_INPUT_NAVIGATION_KEY_RETURN);
+    shot("name-too-long");
+    mark(0);
+    key(BSP_INPUT_NAVIGATION_KEY_ESC);
+    snprintf(path, sizeof(path), "%s/roms/megadrive/hacks", card);
+    const size_t fits = strlen(path) + 4;  // the folder fits, the file in it does not
+    CHECK(tpk_menu_pick(path, fits, "md") == TPK_BACK);
+    CHECK(strlen(path) + 4 == fits);  // the path is as it was
+    CHECK(reds > 100);                // and the page said so, in the colour for errors
+    script_mark = NULL;
+    script_begin("end");
+}
+
 // ---- A long list -----------------------------------------------------------------
 
 #define MANY 500
@@ -852,8 +960,10 @@ static void test_long_list(void) {
 #define PICKED(name) \
     (tpk_menu_pick(path, sizeof(path), "md") == TPK_CHOOSE && strcmp(strrchr(path, '/') + 1, name) == 0)
 
-    // A key that is held: the press, again after 400 ms and every 100 ms up
-    // to a second (7 times), then every 30 ms. In 3 seconds that is 74 rows.
+    // A key that is held: the press, again after 350 ms and every 90 ms up
+    // to 1.2 seconds (10 times, the last at 1160 ms), then every 35 ms from
+    // 1250 ms on: 50 times before the key is let go at 3 seconds. That is 61
+    // rows, and 35 ms holds as a pace though the menu looks every 10 ms.
     // Let go: it stops at once.
     script_begin("500 names: a held key");
     wait_ms(30);
@@ -863,8 +973,8 @@ static void test_long_list(void) {
     wait_ms(1000);
     key(BSP_INPUT_NAVIGATION_KEY_RETURN);
     snprintf(path, sizeof(path), "%s", folder);
-    CHECK(PICKED(many[73]));  // row 0 is ".."
-    // The same by the pad's D-pad, from where the list stands: 74 more
+    CHECK(PICKED(many[60]));  // row 0 is ".."
+    // The same by the pad's D-pad, from where the list stands: 61 more
     script_begin("500 names: a held D-pad");
     wait_ms(30);
     pad_hold("d");
@@ -872,7 +982,7 @@ static void test_long_list(void) {
     pad_hold("");
     wait_ms(1000);
     pad("a");
-    CHECK(PICKED(many[73 + 74]));
+    CHECK(PICKED(many[60 + 61]));
     // Held, it stops at the end of the list; a new press goes round
     script_begin("500 names: the end");
     wait_ms(30);
@@ -893,7 +1003,7 @@ static void test_long_list(void) {
     key(BSP_INPUT_NAVIGATION_KEY_RETURN);
     CHECK(PICKED(many[MANY - 1]));
 
-    // Left and Right are a page
+    // Left and Right are a page, less one row to keep one's place
     script_begin("500 names: pages");
     wait_ms(30);
     key(BSP_INPUT_NAVIGATION_KEY_HOME);
@@ -902,12 +1012,12 @@ static void test_long_list(void) {
     key(BSP_INPUT_NAVIGATION_KEY_RIGHT);
     key(BSP_INPUT_NAVIGATION_KEY_LEFT);
     key(BSP_INPUT_NAVIGATION_KEY_RETURN);
-    CHECK(PICKED(many[2 * fit - 1]));
+    CHECK(PICKED(many[2 * (fit - 1) - 1]));
     script_begin("500 names: pages by the pad");
     wait_ms(30);
     pad("r");
     pad("a");
-    CHECK(PICKED(many[3 * fit - 1]));
+    CHECK(PICKED(many[3 * (fit - 1) - 1]));
 
     // A digit and a letter jump to the next name that starts with it
     script_begin("500 names: a digit, a letter");
@@ -963,9 +1073,11 @@ static void test_long_list(void) {
     snprintf(path, sizeof(path), "%s", folder);
     CHECK(tpk_menu_pick(path, sizeof(path), "md") == TPK_BACK);
     mouse_to(400, 20);
-    mouse_row(&list, fit - 3, TPK_PART_ROW);  // the chosen row is where it was on the page: two rows above the last
+    // A page moves the list with the chosen row: from the top that row
+    // stays the third on the page, with two rows in sight before it
+    mouse_row(&list, 2, TPK_PART_ROW);
     click(1);
-    CHECK(PICKED(many[5 * fit - 1]));
+    CHECK(PICKED(many[5 * (fit - 1) - 1]));
 
     // What a step draws. The pictures take turns, so each holds the page of
     // two steps before: a step in the page is two rows, one at the edge is
@@ -1016,6 +1128,8 @@ int main(int argc, char** argv) {
         every_page();
     }
     test_rules();
+    test_touch();
+    test_edges();
     test_long_list();
     if (failed != 0) {
         printf("%d check(s) FAILED\n", failed);

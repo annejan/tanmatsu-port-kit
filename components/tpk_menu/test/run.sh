@@ -17,8 +17,9 @@ hid=$managed/badgeteam__hid-host/include
 [ -f "$bsp/bsp/input.h" ] || { echo "no bsp/input.h in $bsp: set TPK_MANAGED" >&2; exit 2; }
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+python3 "$here/../tools/make_mark.py" three > "$out/mark_three.h"
 gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DTPK_MENU_COUNT_PIXELS -DTPK_MENU_CHECK_DRAW -I "$here/stubs" -I "$bsp" -I "$hid" \
-    -I "$kit/components/tpk_badge_hid/include" -I "$here/../include" -I "$here/../src" -I "$here" \
+    -I "$kit/components/tpk_badge_hid/include" -I "$here/../include" -I "$here/../src" -I "$here" -I "$out" \
     -o "$out/test_menu" "$here/test_menu.c" "$here/../src/tpk_menu.c" "$here/../src/tpk_menu_draw.c" \
     "$here/../src/tpk_menu_font.c"
 if [ -n "$1" ]; then
