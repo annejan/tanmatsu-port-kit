@@ -17,6 +17,7 @@ idf_component_register(
 		tpk_crashlog
 		tpk_profiler
 		tpk_heartbeat
+		tpk_raster
 	INCLUDE_DIRS
 		"."
 )
