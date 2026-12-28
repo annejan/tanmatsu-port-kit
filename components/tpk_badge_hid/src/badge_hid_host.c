@@ -28,10 +28,15 @@
  *   release and a new press, between two reads of the state is not lost.
  *
  * tanmatsu-port-kit: this file as in tanmatsu-descent (components/badge_hid, 198c234).
- * BADGE_HID_NO_NAVIGATION comes from CONFIG_TPK_BADGE_HID_NO_NAVIGATION (Kconfig).
+ * BADGE_HID_NO_NAVIGATION comes from CONFIG_TPK_BADGE_HID_NO_NAVIGATION (Kconfig), and the
+ * core of the three tasks from CONFIG_TPK_BADGE_HID_CORE (BADGE_HID_CORE, as in tanmatsu-amiga).
  */
 
 #include "badge_hid_host.h"
+
+#ifndef BADGE_HID_CORE
+#define BADGE_HID_CORE 1
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "badge_hid_drivers.h"
@@ -1003,8 +1008,10 @@ esp_err_t badge_hid_init(QueueHandle_t event_queue) {
      * Create usb_lib_task to:
      * - initialize USB Host library
      */
-    // Core 1: core 0 runs the game, and these tasks write the state the game reads.
-    task_created = xTaskCreatePinnedToCore(usb_lib_task, "usb_events", 4096, xTaskGetCurrentTaskHandle(), 2, NULL, 1);
+    // Core 1 unless the app says otherwise: core 0 runs the game, and these tasks write the state
+    // the game reads. An app whose own busy task holds core 1 asks for core 0.
+    task_created =
+        xTaskCreatePinnedToCore(usb_lib_task, "usb_events", 4096, xTaskGetCurrentTaskHandle(), 2, NULL, BADGE_HID_CORE);
     assert(task_created == pdTRUE);
 
     // Wait for usb_lib_task to install the host. It always notifies, so this cannot hang, and
@@ -1024,7 +1031,7 @@ esp_err_t badge_hid_init(QueueHandle_t event_queue) {
     const hid_host_driver_config_t hid_host_driver_config = {.create_background_task = true,
                                                              .task_priority          = 5,
                                                              .stack_size             = 4096,
-                                                             .core_id                = 1,
+                                                             .core_id                = BADGE_HID_CORE,
                                                              .callback               = hid_host_device_callback,
                                                              .callback_arg           = NULL};
 
@@ -1034,7 +1041,7 @@ esp_err_t badge_hid_init(QueueHandle_t event_queue) {
         return res;
     }
 
-    task_created = xTaskCreatePinnedToCore(hid_client_task, "hid_events", 4096, NULL, 2, NULL, 1);
+    task_created = xTaskCreatePinnedToCore(hid_client_task, "hid_events", 4096, NULL, 2, NULL, BADGE_HID_CORE);
     assert(task_created == pdTRUE);
 
     ESP_LOGI(TAG, "Subsystem initialized");

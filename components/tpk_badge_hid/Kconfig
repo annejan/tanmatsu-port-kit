@@ -11,4 +11,13 @@ config TPK_BADGE_HID_NO_NAVIGATION
         when the game navigates its menus with the BSP's navigation events
         from a USB pad and has a task that drains the queue.
 
+config TPK_BADGE_HID_CORE
+    int "The core of the three USB tasks"
+    range 0 1
+    default 1
+    help
+        Core 1 leaves core 0 to the game. An app whose own busy task holds
+        core 1 (an emulator's machine, above these tasks' priority 2) asks
+        for core 0, or a USB device is never read.
+
 endmenu

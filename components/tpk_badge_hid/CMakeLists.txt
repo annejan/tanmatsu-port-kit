@@ -24,3 +24,4 @@ idf_component_register(
 if(CONFIG_TPK_BADGE_HID_NO_NAVIGATION)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BADGE_HID_NO_NAVIGATION)
 endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE BADGE_HID_CORE=${CONFIG_TPK_BADGE_HID_CORE})
