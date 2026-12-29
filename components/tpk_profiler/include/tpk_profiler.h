@@ -28,7 +28,8 @@ extern volatile uint8_t tpk_profiler_io;
 /// run from PSRAM. Call it before the start.
 void tpk_profiler_code_range(const void* from, const void* to);
 
-/// Start sampling `task`, which runs on `core`.
+/// Start sampling `task`, which runs on `core`. When the task ends the
+/// samples end; tpk_profiler_stop() still writes those before.
 void tpk_profiler_start(TaskHandle_t task, int core);
 
 /// Stop sampling and write the samples to `path`.

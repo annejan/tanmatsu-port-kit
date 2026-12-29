@@ -14,3 +14,4 @@ static inline void  heap_caps_free(void* block) { free(block); }
 static inline size_t heap_caps_get_free_size(unsigned caps) { return caps == MALLOC_CAP_INTERNAL ? 300000 : 30000000; }
 static inline size_t heap_caps_get_minimum_free_size(unsigned caps) { return heap_caps_get_free_size(caps); }
 static inline size_t heap_caps_get_largest_free_block(unsigned caps) { return heap_caps_get_free_size(caps); }
+static inline void* heap_caps_calloc(size_t count, size_t size, unsigned caps) { (void)caps; return heap_is_full ? NULL : calloc(count, size); }

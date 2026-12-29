@@ -19,11 +19,12 @@ run() {
     shift 2
     gcc -std=gnu17 -O1 -g -D_GNU_SOURCE -Wall -Wextra -Werror -Wno-format-overflow -fsanitize=address,undefined -I "$here/stubs" -I "$component/include" "$@" \
         -o "$out/test" "$source"
-    "$out/test" "$out" || failed=1
+    "$out/test" "$out" || { echo "$(basename "$component"): FAILED"; failed=1; }
 }
 
 run tpk_sdlog test_sdlog.c
 run tpk_heartbeat test_heartbeat.c
+run tpk_profiler test_profiler.c -Wno-pointer-to-int-cast
 
 # The reader of the descriptors, badgeteam/hid-host, comes from an app's
 # managed_components: TPK_MANAGED=<that folder>, or build examples/minimal once.

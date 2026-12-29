@@ -20,3 +20,5 @@ static inline uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t time) { (vo
 static inline void vTaskDelete(TaskHandle_t task) { (void)task; }
 static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void)task; return 1000; }
 static inline const char* pcTaskGetName(TaskHandle_t task) { (void)task; return "main"; }
+typedef enum { eRunning, eReady, eBlocked, eSuspended, eDeleted } eTaskState;
+eTaskState eTaskGetState(TaskHandle_t task);  // the test's own

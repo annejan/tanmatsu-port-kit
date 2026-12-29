@@ -127,7 +127,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_profiler_stop(path)` and `tpk_profiler_io`. It samples every 10 ms
   at any `CONFIG_FREERTOS_HZ`. For code that runs outside flash (functions
   copied to PSRAM), call `tpk_profiler_code_range(from, to)` before the
-  start, or those functions are missing from the backtraces.
+  start, or those functions are missing from the backtraces. The sampled
+  task may end before `tpk_profiler_stop(path)`: the samples end with it.
 
 - `tpk_menu`: `tpk_menu_init(&config)` with the machine's name, a function
   that hands out an 800 x 480 picture and one that shows it, and optional

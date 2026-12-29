@@ -48,29 +48,54 @@ static TaskHandle_t       sampler     = NULL;
 static SemaphoreHandle_t  done        = NULL;
 static uint32_t           more_from = 0, more_to = 0;
 
+#define STACK_WORDS 2048  // how far up the stack the search for code goes
+
+// The saved context of the game's task, or NULL when the task has ended. Its
+// control block is then free memory, whose first word can hold anything: a
+// read through it was a load access fault (tanmatsu-sc2, at the power button,
+// where the game's task ends before tpk_profiler_stop()). The state says so
+// until the memory is used again, and no read here leaves the memory that is
+// there, for the case that it was.
+static const RvExcFrame* saved_context(uint32_t* state) {
+    *state                  = (uint32_t)eTaskGetState(target);
+    const RvExcFrame* frame = *(const RvExcFrame* const*)target;
+    if (*state == eDeleted || (uintptr_t)frame % sizeof(uint32_t) != 0 || !esp_ptr_byte_accessible(frame) ||
+        !esp_ptr_byte_accessible((const char*)(frame + 1) - 1)) {
+        return NULL;
+    }
+    return frame;
+}
+
 static void sample_task(void* arg) {
     (void)arg;
+    bool ended = false;  // the game's task
     while (running) {
         vTaskDelay(pdMS_TO_TICKS(10));  // 100 Hz at any tick rate
-        {
-            sample_t*         s     = &samples[count % MAX_SAMPLES];
-            const RvExcFrame* frame = *(const RvExcFrame* const*)target;
-            memset(s, 0, sizeof(*s));
-            s->pc    = frame->mepc;
-            s->ra    = frame->ra;
-            s->state = (uint32_t)eTaskGetState(target);
-            const uint32_t* words = (const uint32_t*)(frame + 1);
-            int             found = 0;
-            s->state |= (uint32_t)tpk_profiler_io << 8;
-            // Only code in flash and in the range the app named: the game, FatFS and the C library. The
-            // drivers and FreeRTOS in IRAM would fill the backtrace.
-            for (int w = 0; w < 2048 && found < STACK_CODE; w++) {
-                if ((words[w] >= SOC_IROM_LOW && words[w] < SOC_IROM_HIGH) || (words[w] >= more_from && words[w] < more_to)) {
-                    s->stack[found++] = words[w];
-                }
-            }
-            count++;
+        uint32_t          state = 0;
+        const RvExcFrame* frame = ended ? NULL : saved_context(&state);
+        if (frame == NULL) {
+            ended = true;  // for good: this task still waits for tpk_profiler_stop()
+            continue;
         }
+        sample_t* s = &samples[count % MAX_SAMPLES];
+        memset(s, 0, sizeof(*s));
+        s->pc    = frame->mepc;
+        s->ra    = frame->ra;
+        s->state = state | (uint32_t)tpk_profiler_io << 8;
+        const uint32_t* words = (const uint32_t*)(frame + 1);
+        int             found = 0;
+        int             reach = STACK_WORDS;
+        while (reach > 0 && !esp_ptr_byte_accessible(words + reach - 1)) {
+            reach--;  // a stack at the end of the memory
+        }
+        // Only code in flash and in the range the app named: the game, FatFS and the C library. The
+        // drivers and FreeRTOS in IRAM would fill the backtrace.
+        for (int w = 0; w < reach && found < STACK_CODE; w++) {
+            if ((words[w] >= SOC_IROM_LOW && words[w] < SOC_IROM_HIGH) || (words[w] >= more_from && words[w] < more_to)) {
+                s->stack[found++] = words[w];
+            }
+        }
+        count++;
     }
     xSemaphoreGive(done);
     vTaskDelete(NULL);
@@ -88,6 +113,7 @@ void tpk_profiler_start(TaskHandle_t task, int core) {
         return;
     }
     target  = task;
+    count   = 0;
     running = true;
     if (xTaskCreatePinnedToCore(sample_task, CONFIG_TPK_PROFILER_TASK_NAME, 2048, NULL, 10, &sampler, core) != pdPASS) {
         running = false;  // else the stop waits for a task that is not there
