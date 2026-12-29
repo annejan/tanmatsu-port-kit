@@ -27,6 +27,7 @@
 #include "esp_attr.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -44,6 +45,12 @@ static DRAM_ATTR SemaphoreHandle_t                       refresh_sem;
 static StaticSemaphore_t                                 refresh_sem_buffer;
 static bool                                              active;
 
+// The gaps between the signals (tpk_panel_refresh_stats()), counted in the
+// interrupt: about 60 times a second, a clock read and a few sums.
+static DRAM_ATTR tpk_panel_refresh_stats_t gaps;
+static DRAM_ATTR int64_t                   gap_from;  // the signal before, 0: none yet
+static DRAM_ATTR portMUX_TYPE              gap_lock = portMUX_INITIALIZER_UNLOCKED;
+
 static IRAM_ATTR bool trampoline_color_trans_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t* edata,
                                                   void* user_ctx)
 {
@@ -55,6 +62,24 @@ static IRAM_ATTR bool trampoline_refresh_done(esp_lcd_panel_handle_t panel, esp_
                                               void* user_ctx)
 {
     (void)user_ctx;
+    const int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL_ISR(&gap_lock);
+    if (gap_from != 0) {
+        const uint32_t gap = (uint32_t)(now - gap_from);
+        gaps.refreshes++;
+        gaps.sum_us += gap;
+        if (gap >= CONFIG_TPK_DISPLAY_LATE_REFRESH_US) {
+            gaps.late++;
+        }
+        if (gap > gaps.longest_us) {
+            gaps.longest_us = gap;
+        }
+        if (gap < gaps.shortest_us || gaps.shortest_us == 0) {
+            gaps.shortest_us = gap;
+        }
+    }
+    gap_from = now;
+    portEXIT_CRITICAL_ISR(&gap_lock);
     bool need_yield = bsp_refresh_done != NULL && bsp_refresh_done(panel, edata, bsp_ctx);
     BaseType_t woken = pdFALSE;
     xSemaphoreGiveFromISR(refresh_sem, &woken);
@@ -101,4 +126,14 @@ void tpk_panel_refresh_clear(void)
 bool tpk_panel_refresh_wait(uint32_t timeout_ms)
 {
     return active && xSemaphoreTake(refresh_sem, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+}
+
+void tpk_panel_refresh_stats(tpk_panel_refresh_stats_t* out, bool restart)
+{
+    portENTER_CRITICAL(&gap_lock);
+    *out = gaps;
+    if (restart) {
+        gaps = (tpk_panel_refresh_stats_t){0};
+    }
+    portEXIT_CRITICAL(&gap_lock);
 }

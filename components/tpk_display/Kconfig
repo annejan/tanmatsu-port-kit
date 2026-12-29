@@ -23,6 +23,14 @@ config TPK_DISPLAY_FLIP_SIGNAL_MS
     int "Longest wait for the refresh signal, in milliseconds"
     default 100
 
+config TPK_DISPLAY_LATE_REFRESH_US
+    int "A refresh signal is late from this gap, in microseconds"
+    default 17580
+    help
+        tpk_panel_refresh_stats() counts the gaps between two refresh
+        signals that are this long or longer. The panel refreshes about
+        every 16680 us; 900 us over that is seen as a blink in some ports.
+
 config TPK_DISPLAY_TASK_NAME
     string "Name of the present task"
     default "tpk-present"

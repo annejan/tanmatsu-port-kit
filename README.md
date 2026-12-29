@@ -79,7 +79,12 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_display_set_picture_stride(stride)`,
   `tpk_display_set_pixel_aspect(1.2f)` and
   `tpk_display_get_stats()` (pictures shown, pictures replaced, flips
-  without a signal). `tpk_display_dump(path, hardware_wrote)` writes the
+  without a signal). `tpk_panel_refresh_stats(&stats, restart)`
+  (`tpk_panel_refresh.h`) counts the gaps between the panel's refresh
+  signals: how many, how many late (`CONFIG_TPK_DISPLAY_LATE_REFRESH_US`,
+  17580), the longest and the shortest; a test with nobody at the badge
+  writes them to its record, for play and for the menu apart.
+  `tpk_display_dump(path, hardware_wrote)` writes the
   picture that went to the panel last to the card, and
   `tpk_display_dump_picture()` one that the caller names.
 - `tpk_audio`: `tpk_audio_start(fill_cb)`, `tpk_audio_stop()` and
