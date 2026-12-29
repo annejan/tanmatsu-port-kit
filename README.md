@@ -523,6 +523,23 @@ the place of `__bufio_put()` that empties a full buffer first. Use it in an
 app whose engine writes files both ways. An app with a copy of its own
 (`components/picolibc_put_fix`) removes that copy first.
 
+Which ports need it, as read in their sources and measured for some:
+
+- Commander Keen: about 8 in 100 saves inside a level of Keen 1 to 3.
+  Forsaken: its own file layer over `funopen()`, where a buffer always has
+  128 bytes. These two and Elite Force have the copy now, and the option
+  takes its place when they take a kit that has it.
+- Doom: Hexen's map files, about 1 in 8000.
+- OpenDUNE: a save with 65 units or more. It does not use the kit yet.
+- Not Descent 3: its file layer writes with `fwrite()` only since its own
+  repair. The option does no harm there.
+- Not Fallout, Rednukem, NBlood, OpenTyrian and Total Annihilation, as long
+  as they set `CONFIG_FATFS_VFS_FSTAT_BLKSIZE=8192`: what they write both
+  ways is smaller than that buffer. With 0, the default, it has 128 bytes
+  and they need the option.
+- A port that is not named here and saves with its engine's own code: switch
+  it on, unless you have read that no file is written both ways.
+
 - With newlib the option is not there and the component is empty.
 - With a repaired picolibc the buffer is never full at that place, and the
   function only passes the byte on. No version number tells yet which
