@@ -149,7 +149,11 @@ static bool drain(bool* sync) {
     taskEXIT_CRITICAL(&ring_mux);
 
     if (lost > 0) {
-        fprintf(log_file, "[%u log lines lost: the log buffer was full]\n", lost);
+        // With fwrite(), as the text below: a file that gets both fwrite() and
+        // fprintf() is what picolibc's fault needs (tpk_picolibc_fix).
+        char      line[64];
+        const int size = snprintf(line, sizeof(line), "[%u log lines lost: the log buffer was full]\n", lost);
+        fwrite(line, 1, (size_t)size, log_file);
     }
     if (len > 0) {
         fwrite(chunk, 1, len, log_file);
