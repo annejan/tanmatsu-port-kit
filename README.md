@@ -91,7 +91,10 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   picture that went to the panel last to the card, and
   `tpk_display_dump_picture()` one that the caller names.
 - `tpk_audio`: `tpk_audio_start(fill_cb)`, `tpk_audio_stop()` and
-  `tpk_audio_set_volume()`. The codec rate is `TPK_AUDIO_SAMPLE_RATE`.
+  `tpk_audio_set_volume()`. The codec rate is `TPK_AUDIO_SAMPLE_RATE`. A
+  start at volume 0 leaves the speaker's amplifier off until
+  `tpk_audio_set_volume()` gets more than 0; `bsp_audio_set_volume()` does
+  not switch it on.
 - `tpk_audio_ring`: `tpk_audio_ring_start()` and
   `tpk_audio_ring_measure_rate()`, which takes 1.2 s and returns the real
   rate. Then `tpk_audio_ring_write(samples, frames)` or `_mix(cb, frames)`,
@@ -565,5 +568,5 @@ file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
 | `crash` | F1 | a store through a null pointer | the next start logs "The previous run crashed" and goes to the launcher |
 | `fault` | | the same, with a second fault while the record is written | also "A second fault cut this record short" |
 | `stack` | | a task with more on its stack than it has | the next start logs "crashed: 'Stack protection fault'" with the task `deep`, and goes to the launcher |
-| `faults` | | a line of 400 characters in the log and in the record, a profile of a task that ends, a file buffer that is exactly full, then the launcher | the long line with `\|END`, "FAULTS the next line" on a line of its own, two lines that end in `passed`, "AUTORUN done" |
+| `faults` | | a line of 400 characters in the log and in the record, a profile of a task that ends, a file buffer that is exactly full, a start of the sound at volume 0, then the launcher | the long line with `\|END`, "FAULTS the next line" on a line of its own, three lines that end in `passed`, "AUTORUN done" |
 | `stall` | F2 | stops feeding the stall detector | after 30 s a restart; that start logs "The previous run stalled" and goes to the launcher |

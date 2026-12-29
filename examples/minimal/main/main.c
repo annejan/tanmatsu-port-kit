@@ -48,6 +48,7 @@
 #include "bsp/input.h"
 #include "bsp/power.h"
 #include "bsp/storage.h"
+#include "bsp/tanmatsu.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_attr.h"
@@ -156,6 +157,17 @@ static void short_task(void* arg) {
     vTaskDelete(NULL);
 }
 
+// The speaker's amplifier, read back from the coprocessor: 1 on, 0 off, -1 not read
+static int amplifier_state(void) {
+    tanmatsu_coprocessor_handle_t coprocessor = NULL;
+    bool                          on          = false;
+    if (bsp_tanmatsu_coprocessor_get_handle(&coprocessor) != ESP_OK ||
+        tanmatsu_coprocessor_get_amplifier_enable(coprocessor, &on) != ESP_OK) {
+        return -1;
+    }
+    return on;
+}
+
 static void faults_test(void) {
     static char text[401];
     memset(text, 'x', sizeof(text) - 1);
@@ -207,6 +219,18 @@ static void faults_test(void) {
     }
     ESP_LOGI(TAG, "FAULTS the byte behind a full file buffer: %s", kept ? "passed" : "FAILED");
     tpk_heartbeat_note("FAULTS the byte behind a full file buffer: %s", kept ? "passed" : "FAILED");
+
+    // The sound starts again at volume 0, then gets its volume back
+    const int percent = tpk_audio_get_volume();
+    tpk_audio_stop();
+    tpk_audio_set_volume(0);
+    const esp_err_t started = tpk_audio_ring_start();
+    const int       at_0    = amplifier_state();
+    tpk_audio_set_volume(percent);
+    const int   after = amplifier_state();
+    const char* sound = started == ESP_OK && at_0 == 0 && after == 1 ? "passed" : "FAILED";
+    ESP_LOGI(TAG, "FAULTS the amplifier: %d at volume 0, %d at %d: %s", at_0, after, percent, sound);
+    tpk_heartbeat_note("FAULTS the amplifier: %d at volume 0, %d at %d: %s", at_0, after, percent, sound);
 }
 
 // Waits in a function that runs from RAM, as code copied to PSRAM does: its

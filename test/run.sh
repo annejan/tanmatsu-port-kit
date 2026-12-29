@@ -22,6 +22,7 @@ run() {
     "$out/test" "$out" || { echo "$(basename "$component"): FAILED"; failed=1; }
 }
 
+run tpk_audio test_audio.c
 run tpk_sdlog test_sdlog.c
 run tpk_heartbeat test_heartbeat.c
 run tpk_profiler test_profiler.c -Wno-pointer-to-int-cast

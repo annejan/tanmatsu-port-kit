@@ -19,7 +19,9 @@ extern "C" {
 /// Fills `frames` interleaved stereo int16 frames. Called from the audio task.
 typedef void (*tpk_audio_fill_cb_t)(int16_t* samples, int frames);
 
-/// Start a task on core 1 that pulls from `fill` and feeds the codec.
+/// Start a task on core 1 that pulls from `fill` and feeds the codec, and
+/// switch the speaker's amplifier on. At volume 0 the amplifier stays off until
+/// tpk_audio_set_volume() gets more than 0.
 esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill);
 
 /// Stop the task (waits up to 500 ms) and the amplifier. Call before a restart
@@ -27,7 +29,7 @@ esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill);
 /// light-blue screen.
 void tpk_audio_stop(void);
 
-/// Hardware volume, 0-100.
+/// Hardware volume, 0-100. A return to 0 leaves the amplifier on.
 void tpk_audio_set_volume(int percent);
 int  tpk_audio_get_volume(void);
 

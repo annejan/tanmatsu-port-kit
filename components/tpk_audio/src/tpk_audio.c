@@ -36,7 +36,11 @@ static TaskHandle_t      audio_task = NULL;
 static tpk_audio_fill_cb_t fill_cb    = NULL;
 static volatile bool     running    = false;
 // The BSP scales this so that 100 stays below the level where the speaker clips.
-static int               volume     = 100;
+static volatile int      volume     = 100;
+// tpk_audio_start() left the amplifier off because the volume was 0. Only then
+// tpk_audio_set_volume() may switch it on: an app can have it off for its own
+// reason, such as headphones.
+static volatile bool     amplifier_waits = false;
 
 // In internal RAM, so the output path never competes with the renderer for PSRAM.
 static int16_t block[AUDIO_BLOCK_FRAMES * 2];
@@ -54,7 +58,7 @@ static void audio_task_entry(void* arg) {
             esp_err_t res     = i2s_channel_write(i2s_handle, data, remaining, &written, 100);
             if (res == ESP_ERR_INVALID_STATE) {
                 // Something disabled the channel under us; bring it back.
-                if (i2s_channel_enable(i2s_handle) == ESP_OK) {
+                if (i2s_channel_enable(i2s_handle) == ESP_OK && !amplifier_waits) {
                     bsp_audio_set_amplifier(true);
                 }
                 vTaskDelay(1);  // at least one tick; pdMS_TO_TICKS(2) is 0 at 100 Hz
@@ -68,6 +72,13 @@ static void audio_task_entry(void* arg) {
     }
     audio_task = NULL;
     vTaskDelete(NULL);
+}
+
+static void amplifier_on_with_volume(void) {
+    if (amplifier_waits && volume > 0) {
+        amplifier_waits = false;
+        bsp_audio_set_amplifier(true);
+    }
 }
 
 esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill) {
@@ -96,7 +107,13 @@ esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill) {
     }
 
     tpk_audio_set_volume(volume);
-    bsp_audio_set_amplifier(true);
+    // At volume 0 the speaker could only give the amplifier's own noise. In
+    // this order a volume that another task sets meanwhile is not missed.
+    if (volume == 0) {
+        bsp_audio_set_amplifier(false);
+    }
+    amplifier_waits = true;
+    amplifier_on_with_volume();
 
     fill_cb = fill;
     running = true;
@@ -105,7 +122,8 @@ esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill) {
     if (xTaskCreatePinnedToCore(audio_task_entry, CONFIG_TPK_AUDIO_TASK_NAME, CONFIG_TPK_AUDIO_TASK_STACK, NULL,
                                 CONFIG_TPK_AUDIO_TASK_PRIORITY, &audio_task, CONFIG_TPK_AUDIO_TASK_CORE) != pdPASS) {
         ESP_LOGE(TAG, "Could not start the audio task");
-        running = false;
+        running         = false;
+        amplifier_waits = false;
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
@@ -116,6 +134,7 @@ void tpk_audio_stop(void) {
     for (int i = 0; i < 50 && audio_task != NULL; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    amplifier_waits = false;
     bsp_audio_set_amplifier(false);
 }
 
@@ -127,6 +146,7 @@ void tpk_audio_set_volume(int percent) {
     if (res != ESP_OK) {
         ESP_LOGW(TAG, "Failed to set the volume: %s", esp_err_to_name(res));
     }
+    amplifier_on_with_volume();
 }
 
 int tpk_audio_get_volume(void) {
