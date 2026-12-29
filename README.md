@@ -98,7 +98,10 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
 - `tpk_sdlog`: `tpk_sdlog_start(path, old_path)`, `tpk_sdlog_flush()`,
   `tpk_sdlog_sync()`, `tpk_sdlog_stop()` and `tpk_sdlog_printf()`. After a
   stop the writer task stays and sleeps, so a line from another core that
-  comes late does no harm; `tpk_sdlog_start()` wakes it again.
+  comes late does no harm; `tpk_sdlog_start()` wakes it again. A line can
+  be 1023 characters long. A longer one ends in ` [cut]` and keeps its line
+  end. The task that logs pays 256 bytes of stack for any line; one of more
+  than 255 characters takes a block of PSRAM for a moment.
 - `tpk_crashlog`: `tpk_crashlog_pending()` first, then
   `tpk_crashlog_report()`, `tpk_crashlog_report_stall()`,
   `tpk_crashlog_watch()`, `tpk_crashlog_progress()`,
@@ -469,6 +472,13 @@ the flash cache back on before it calls `esp_panic_handler()`
 (`panic_enable_cache()`), and its own handler is in flash too.
 
 Tested on the badge with the example: `fault` in the trigger file.
+
+## The tests on the PC
+
+`test/run.sh` builds the small tests with `gcc` and the address sanitizer
+and runs them. Each includes its component's source; `test/stubs` has the few
+headers of ESP-IDF that they need. `tpk_menu` and `tpk_raster` have tests of
+their own, named in their sections.
 
 ## Building the example
 

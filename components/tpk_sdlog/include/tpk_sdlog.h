@@ -30,7 +30,9 @@ void tpk_sdlog_flush(void);
 /// Stop copying and close the file.
 void tpk_sdlog_stop(void);
 
-/// printf that goes to the console and, once started, to the file.
+/// printf that goes to the console and, once started, to the file. A line of
+/// more than 1023 characters is cut in the file and ends in " [cut]"; so does
+/// one of more than 255 in an interrupt, or when PSRAM is full.
 int tpk_sdlog_printf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
 #ifdef __cplusplus

@@ -31,7 +31,11 @@
 
 #define RING_SIZE  (CONFIG_TPK_SDLOG_RING_KB * 1024)
 #define CHUNK_SIZE 2048
-#define LINE_SIZE  256
+// A line is made in a buffer on the stack of the task that logs, and any task
+// can log, also one with a stack of 2 KB: so the buffer is small, and a longer
+// line gets a block of PSRAM for as long as it takes to queue it.
+#define LINE_SIZE      256
+#define LONG_LINE_SIZE 1024  // what is longer is cut
 
 static char*          ring        = NULL;
 static size_t         ring_head   = 0;  // where the next byte goes
@@ -64,27 +68,56 @@ static void queue_text(const char* text, size_t len, bool sync) {
     taskEXIT_CRITICAL(&ring_mux);
 }
 
+// Marks a line that did not fit, and keeps its line end: without it the next
+// line is glued on and looks lost. `size` is the buffer's; returns the length.
+static int mark_cut(char* line, size_t size, const char* format) {
+    const size_t format_len = strlen(format);
+    const char*  mark       = format_len > 0 && format[format_len - 1] == '\n' ? " [cut]\n" : " [cut]";
+    const size_t mark_len   = strlen(mark);
+    memcpy(line + size - 1 - mark_len, mark, mark_len);
+    return (int)size - 1;
+}
+
+static void queue_line(const char* format, va_list args) {
+    char    line[LINE_SIZE];
+    char*   text   = line;
+    size_t  size   = sizeof(line);
+    char*   longer = NULL;
+    va_list again;
+    va_copy(again, args);
+    int len = vsnprintf(line, sizeof(line), format, args);
+    if (len >= (int)sizeof(line) && !xPortInIsrContext()) {  // no heap in an interrupt
+        const size_t want = len < LONG_LINE_SIZE ? (size_t)len + 1 : LONG_LINE_SIZE;
+        longer            = heap_caps_malloc(want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (longer != NULL) {
+            text = longer;
+            size = want;
+            len  = vsnprintf(longer, want, format, again);
+        }
+    }
+    va_end(again);
+    if (len >= (int)size) {
+        len = mark_cut(text, size, format);
+    }
+    if (len > 0) {
+        // Errors and warnings reach the card soon, so the last ones before
+        // a crash survive.
+        queue_text(text, len, format[0] == 'E' || format[0] == 'W');
+        if (writer != NULL && !xPortInIsrContext()) {
+            xTaskNotifyGive(writer);
+        }
+    }
+    heap_caps_free(longer);
+}
+
 static int sdlog_vprintf(const char* format, va_list args) {
     va_list copy;
     va_copy(copy, args);
     // Not vprintf(): the app may point stdout at a file on the card later,
     // and writing to the card from here is what the ring buffer avoids.
     int written = vfprintf(console != NULL ? console : stdout, format, args);
-
     if (ring != NULL) {
-        char line[LINE_SIZE];
-        int  len = vsnprintf(line, sizeof(line), format, copy);
-        if (len > (int)sizeof(line) - 1) {
-            len = sizeof(line) - 1;
-        }
-        if (len > 0) {
-            // Errors and warnings reach the card soon, so the last ones before
-            // a crash survive.
-            queue_text(line, len, format[0] == 'E' || format[0] == 'W');
-            if (writer != NULL && !xPortInIsrContext()) {
-                xTaskNotifyGive(writer);
-            }
-        }
+        queue_line(format, copy);
     }
     va_end(copy);
     return written;
