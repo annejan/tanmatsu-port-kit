@@ -24,4 +24,14 @@ run() {
 
 run tpk_sdlog test_sdlog.c
 run tpk_heartbeat test_heartbeat.c
+
+# The reader of the descriptors, badgeteam/hid-host, comes from an app's
+# managed_components: TPK_MANAGED=<that folder>, or build examples/minimal once.
+hid=${TPK_MANAGED:-$kit/examples/minimal/managed_components}/badgeteam__hid-host
+if [ -f "$hid/include/hid_gamepad.h" ]; then
+    run tpk_badge_hid test_numbering.c -I "$hid/include" "$hid/src/hid_gamepad.c" "$hid/src/hid_layout.c"
+else
+    echo "tpk_badge_hid: NOT RUN, no hid-host in $hid: set TPK_MANAGED" >&2
+    failed=1
+fi
 exit $failed

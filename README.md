@@ -68,7 +68,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `badge_hid_take_state(&state, mouse, gamepad)` copies the latest mouse
   and pad state and clears the latched presses and releases.
   `gamepad_report_t.numbering` gives the pad's numbering: standard,
-  PlayStation or DualShock 3.
+  PlayStation (also an ordinary DirectInput pad with twelve buttons) or
+  DualShock 3.
   `CONFIG_TPK_BADGE_HID_CORE` is the core of its tasks: 1, or 0 in an app
   whose own busy task holds core 1.
 - `tpk_display`: `tpk_display_init(w, h)`, `tpk_display_alloc_buffer(w, h)`,
@@ -155,7 +156,7 @@ an engine's `display_init` or `audio_start`.
 | File | From | Changes |
 |---|---|---|
 | `tpk_badge_hid/src/badge_hid_host.c`, `include/badge_hid_host.h` | tanmatsu-descent `components/badge_hid/` (198c234) | the core of its three tasks from Kconfig (`CONFIG_TPK_BADGE_HID_CORE`, default 1 as before; `BADGE_HID_CORE` as in tanmatsu-amiga 9e7e7fe) |
-| `tpk_badge_hid/src/badge_hid_drivers.c`, `include/badge_hid_drivers.h` | tanmatsu-descent (198c234), with konsool-HID `main/badge_hid_drivers.c`/`.h` (4ab163b, 1bb6239) | konsool-HID's three button tables, `gamepad_numbering()` and the triggers from rx/ry on a pad without brake/accelerator. Descent's "parse into a copy" and mouse `valid` stay. |
+| `tpk_badge_hid/src/badge_hid_drivers.c`, `include/badge_hid_drivers.h` | tanmatsu-descent (198c234), with konsool-HID `main/badge_hid_drivers.c`/`.h` (4ab163b, 1bb6239) | konsool-HID's three button tables, `gamepad_numbering()` and the triggers from rx/ry on a pad without brake/accelerator. The rule for a pad with twelve buttons is tanmatsu-ink's (3953225). Descent's "parse into a copy" and mouse `valid` stay. |
 | `tpk_display/src/tpk_display.c`, `include/tpk_display.h` | tanmatsu-snes `components/snes/port/display.c`/`.h` (8a0f99a: stride, mailbox, refresh flip; descends from tanmatsu-duke3d 9bae467) | duke3d's pixel aspect (9bae467); the wait with a time limit, as in tanmatsu-supaplex (efae91c); statistics; the size goes through the mailbox with its picture (`tpk_display_present_async_sized()`, after ponycamp-demo-2027 `main/ppa_overlay.c`, 1fe6cdf), and the present task paints a buffer's letterbox when the picture's area changes; Kconfig task |
 | `tpk_display/src/tpk_panel_refresh.c`, `include/tpk_panel_refresh.h` | tanmatsu-snes `components/snes/port/panel_refresh.c`/`.h` (8a0f99a), which is tanmatsu-devilutionx `components/devilutionx/port/panel_refresh.c` (1e1e891) by way of tanmatsu-amiga (869ea44) | renamed. The `--wrap` is in the component's `CMakeLists.txt`. Without the signal, the flip falls back to the fixed 16.8 ms wait. |
 | `tpk_audio/src/tpk_audio.c`, `include/tpk_audio.h` | tanmatsu-duke3d `components/duke3d/port/audio.c`/`.h` (9bae467) | rate, block size and task from Kconfig |

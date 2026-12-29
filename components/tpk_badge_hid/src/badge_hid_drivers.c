@@ -91,6 +91,16 @@ static uint32_t name_buttons(uint32_t usage_buttons, gamepad_numbering_t numberi
 #define SONY_VID        0x054C
 #define DUALSHOCK3_PID  0x0268
 
+/// @brief Whether the buttons are called 1, 2, 3 and on, with none left out
+static bool numbered_in_order(const hid_layout_t* layout) {
+    for (uint16_t i = 0; i < layout->button_count && i < HID_LAYOUT_MAX_BUTTONS; i++) {
+        if (layout->button_usage[i] != i + 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
 gamepad_numbering_t gamepad_numbering(const hid_gamepad_t* gamepad, uint16_t vid, uint16_t pid) {
     if (vid == SONY_VID) {
         return pid == DUALSHOCK3_PID ? GAMEPAD_NUMBERING_DUALSHOCK3 : GAMEPAD_NUMBERING_PLAYSTATION;
@@ -102,12 +112,17 @@ gamepad_numbering_t gamepad_numbering(const hid_gamepad_t* gamepad, uint16_t vid
     hid_layout_t const* layout = &gamepad->layout;
     if (layout->hat.present && layout->button_count == 14 && layout->z.present && layout->rz.present &&
         layout->rx.present && layout->ry.present && !layout->brake.present && !layout->accelerator.present) {
-        for (uint16_t i = 0; i < 14; i++) {
-            if (layout->button_usage[i] != i + 1) {
-                return GAMEPAD_NUMBERING_STANDARD;
-            }
-        }
-        return GAMEPAD_NUMBERING_PLAYSTATION;
+        return numbered_in_order(layout) ? GAMEPAD_NUMBERING_PLAYSTATION : GAMEPAD_NUMBERING_STANDARD;
+    }
+
+    // tanmatsu-ink: an ordinary DirectInput pad (a Logitech F310 in its D mode) has twelve buttons in
+    // Sony's order, a hat, and two sticks in x, y, z and rz, with the triggers as plain buttons. A pad
+    // that numbers the standard way leaves out some numbers. Of the 36 pads for Linux in SDL's list
+    // with a hat, a right stick, triggers as buttons and button 12 as the last, none has the standard
+    // order; 20 have Sony's from the shoulders on, though some have the face buttons in another one.
+    if (layout->hat.present && layout->button_count == 12 && layout->z.present && layout->rz.present &&
+        !layout->rx.present && !layout->ry.present && !layout->brake.present && !layout->accelerator.present) {
+        return numbered_in_order(layout) ? GAMEPAD_NUMBERING_PLAYSTATION : GAMEPAD_NUMBERING_STANDARD;
     }
 
     return GAMEPAD_NUMBERING_STANDARD;

@@ -28,6 +28,7 @@ typedef enum {
     GAMEPAD_NUMBERING_STANDARD,
     /// DualShock 4, DualSense and their clones: 1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 and 6
     /// the shoulders, 7 and 8 the triggers, 9 Share, 10 Options, 11 and 12 the stick presses.
+    /// Also an ordinary DirectInput pad with twelve buttons (a Logitech F310 in its D mode).
     GAMEPAD_NUMBERING_PLAYSTATION,
     /// DualShock 3: 1 Select, 2 and 3 the stick presses, 4 Start, 5 to 8 the d-pad, 9 and 10 the
     /// triggers, 11 and 12 the shoulders, 13 Triangle, 14 Circle, 15 Cross, 16 Square, 17 PS.
