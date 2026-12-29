@@ -27,6 +27,13 @@ esp_err_t tpk_display_init(size_t width, size_t height);
 /// pixels square.
 void tpk_display_set_pixel_aspect(float aspect);
 
+/// The largest scale along the picture's width; 0 (the start value): as large
+/// as fits. 2 shows a 256x224 picture at 512x448, every pixel twice as wide
+/// and as high ("whole pixels"), where it would fit at 2.125. Takes effect
+/// when a picture's place is worked out next: at tpk_display_init(),
+/// tpk_display_set_picture_size() and tpk_display_present_async_sized().
+void tpk_display_set_max_scale(float scale);
+
 /// Change the size of the pictures tpk_display_present() gets, between frames.
 /// A picture that waits for the panel keeps the size it was offered with.
 /// Call tpk_display_present_wait() first when this frees a picture.

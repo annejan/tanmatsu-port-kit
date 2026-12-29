@@ -77,7 +77,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   another size, `tpk_display_picture_busy(pic)`,
   `tpk_display_present_wait[_ms]()`, `tpk_display_set_picture_size()`,
   `tpk_display_set_picture_stride(stride)`,
-  `tpk_display_set_pixel_aspect(1.2f)` and
+  `tpk_display_set_pixel_aspect(1.2f)`,
+  `tpk_display_set_max_scale(2.0f)` (whole pixels: no larger than this) and
   `tpk_display_get_stats()` (pictures shown, pictures replaced, flips
   without a signal). `tpk_panel_refresh_stats(&stats, restart)`
   (`tpk_panel_refresh.h`) counts the gaps between the panel's refresh

@@ -70,6 +70,7 @@ typedef struct {
 
 static layout_t current;              // of tpk_display_set_picture_size()
 static float    pixel_aspect = 1.0f;  // height of a picture pixel over its width
+static float    max_scale    = 0.0f;  // along the picture's width; 0: as large as fits
 
 static tpk_display_overlay_fn overlay_fn  = NULL;
 static void*                  overlay_ctx = NULL;
@@ -112,6 +113,10 @@ void tpk_display_set_pixel_aspect(float aspect) {
     pixel_aspect = aspect > 0.0f ? aspect : 1.0f;
 }
 
+void tpk_display_set_max_scale(float scale) {
+    max_scale = scale > 0.0f ? scale : 0.0f;
+}
+
 uint16_t* tpk_display_alloc_buffer(size_t width, size_t height) {
     size_t bytes = align_up(width * height * sizeof(uint16_t));
     return heap_caps_aligned_calloc(BUFFER_ALIGNMENT, 1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -137,6 +142,9 @@ static esp_err_t fit(layout_t* l, size_t width, size_t height, size_t stride) {
     float fit_tall  = room_tall / (height * pixel_aspect);
     float scale     = fit_wide < fit_tall ? fit_wide : fit_tall;
     float scale_tall;
+    if (max_scale > 0.0f && scale > max_scale) {
+        scale = max_scale;
+    }
 
     if (ppa_client != NULL) {
         // The PPA scales in steps of 1/16, and each direction by itself.
