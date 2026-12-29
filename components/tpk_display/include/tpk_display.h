@@ -22,9 +22,11 @@ esp_err_t tpk_display_init(size_t width, size_t height);
 /// Say how tall a pixel of the picture is, as a part of its width. 1.0 is a
 /// square pixel. A 320x200 picture made for a 4:3 monitor has pixels of 1.2:
 /// it is then scaled more in height than in width, to the shape it was drawn
-/// for. Takes effect at the next tpk_display_init() or
-/// tpk_display_set_picture_size(). Only with the PPA: the CPU fallback keeps
-/// pixels square.
+/// for. Takes effect when a picture's place is worked out next: at
+/// tpk_display_init(), tpk_display_set_picture_size() and each
+/// tpk_display_present_async_sized(). So a port that offers its pictures with
+/// the last one can change it between two of them, 1.0 for its menu and 1.2
+/// for the game. Only with the PPA: the CPU fallback keeps pixels square.
 void tpk_display_set_pixel_aspect(float aspect);
 
 /// The largest scale along the picture's width; 0 (the start value): as large
