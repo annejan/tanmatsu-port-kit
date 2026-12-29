@@ -54,8 +54,8 @@ void tpk_heartbeat_set_extra(tpk_heartbeat_extra_fn fn);
 bool tpk_heartbeat_record(const char* path);
 
 /// A line of the app's own in the record, with the time in front: a step of
-/// a script, a picture that was saved, an error. Does nothing without a
-/// record. Not from an interrupt.
+/// a script, a picture that was saved, an error. As long as it needs to be.
+/// Does nothing without a record. Not from an interrupt.
 void tpk_heartbeat_note(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
 /// For the start that follows a crash (tpk_crashlog_pending()), which goes to

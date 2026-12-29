@@ -50,17 +50,21 @@ static unsigned now_ms(void) {
     return (unsigned)(esp_timer_get_time() / 1000);
 }
 
-// One line at the end of the file. The file is closed again: FAT writes a
-// file's size at the close, and the next line may never come.
+// The line's end. The file is closed again: FAT writes a file's size at the
+// close, and the next line may never come.
+static bool end_line(FILE* f, bool ok) {
+    ok = ok && fputc('\n', f) != EOF;
+    return fclose(f) == 0 && ok;
+}
+
+// One line at the end of the file.
 static bool append(const char* path, const char* mode, const char* text) {
     FILE* f = fopen(path, mode);
     if (f == NULL) {
         return false;
     }
     fseek(f, 0, SEEK_END);
-    bool ok = fputs(text, f) >= 0 && fputc('\n', f) != EOF;
-    ok      = fclose(f) == 0 && ok;
-    return ok;
+    return end_line(f, fputs(text, f) >= 0);
 }
 
 static void record_line(const char* text) {
@@ -214,13 +218,20 @@ void tpk_heartbeat_note(const char* format, ...) {
     if (!record_on) {
         return;
     }
-    char      line[240];
-    const int at = snprintf(line, sizeof(line), "%u ms: ", now_ms());
-    va_list   args;
+    const unsigned ms = now_ms();
+    va_list        args;
     va_start(args, format);
-    vsnprintf(line + at, sizeof(line) - (size_t)at, format, args);
+    xSemaphoreTake(record_lock, portMAX_DELAY);
+    // Straight into the file, with no buffer here: a result line can be long,
+    // and what counts in it is often at its end.
+    FILE* f = record_on ? fopen(record_path, "a") : NULL;
+    if (f != NULL) {
+        fseek(f, 0, SEEK_END);
+        const bool ok = fprintf(f, "%u ms: ", ms) >= 0 && vfprintf(f, format, args) >= 0;
+        end_line(f, ok);
+    }
+    xSemaphoreGive(record_lock);
     va_end(args);
-    record_line(line);
 }
 
 void tpk_heartbeat_note_crash(const char* path) {

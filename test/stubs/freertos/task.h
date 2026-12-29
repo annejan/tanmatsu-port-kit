@@ -18,3 +18,5 @@ static inline TickType_t xTaskGetTickCount(void) { return 0; }
 static inline void xTaskNotifyGive(TaskHandle_t task) { (void)task; }
 static inline uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t time) { (void)clear, (void)time; return 0; }
 static inline void vTaskDelete(TaskHandle_t task) { (void)task; }
+static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void)task; return 1000; }
+static inline const char* pcTaskGetName(TaskHandle_t task) { (void)task; return "main"; }

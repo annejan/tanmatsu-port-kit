@@ -118,7 +118,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_heartbeat_frame()` from the present call and
   `tpk_heartbeat_set_extra(fn)` for the app's own part of the line.
   `tpk_heartbeat_record(path)` switches the test record on,
-  `tpk_heartbeat_note(format, ...)` adds a line of the app's own,
+  `tpk_heartbeat_note(format, ...)` adds a line of the app's own, of any
+  length,
   `tpk_heartbeat_quit()` adds the last line, and
   `tpk_heartbeat_note_crash(path)` is for the start after a crash.
 - `tpk_profiler`: `tpk_profiler_start(task, core)`,

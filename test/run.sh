@@ -23,4 +23,5 @@ run() {
 }
 
 run tpk_sdlog test_sdlog.c
+run tpk_heartbeat test_heartbeat.c
 exit $failed
