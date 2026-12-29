@@ -541,4 +541,6 @@ file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
 | `sizes` | F3 | pictures of 320x240, 160x120 and 320x200, each for 2 s, then the launcher | "AUTORUN done", about 60 frames/s shown, no PPA warning |
 | `crash` | F1 | a store through a null pointer | the next start logs "The previous run crashed" and goes to the launcher |
 | `fault` | | the same, with a second fault while the record is written | also "A second fault cut this record short" |
+| `stack` | | a task with more on its stack than it has | the next start logs "crashed: 'Stack protection fault'" with the task `deep`, and goes to the launcher |
+| `faults` | | a line of 400 characters in the log and in the record, a profile of a task that ends, a file buffer that is exactly full, then the launcher | the long line with `\|END`, "FAULTS the next line" on a line of its own, two lines that end in `passed`, "AUTORUN done" |
 | `stall` | F2 | stops feeding the stall detector | after 30 s a restart; that start logs "The previous run stalled" and goes to the launcher |

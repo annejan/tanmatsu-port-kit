@@ -21,13 +21,16 @@
 // - F3 changes the size of the picture: 320x240, 160x120 and 320x200, each
 //   scaled to fit the panel by itself (tpk_display_present_async_sized()).
 // - A test with nobody at the badge: one word in /sd/tpk-minimal/autorun.txt
-//   ("sizes", "crash", "fault", "foreign", "logstop" or "stall") does the same 2 s after the
+//   ("sizes", "crash", "fault", "stack", "foreign", "logstop" or "stall") does the same 2 s after the
 //   start. The file is removed when it is read.
 // - The heartbeat line every 5 s, with the stack the main task has left.
 //   "record" in autorun.txt also writes it to /sd/tpk-minimal/record.txt
 //   every 2 s for 9 s: the test record for a release build, which has no
 //   log. "shot" writes the picture on the panel to /sd/tpk-minimal/shot.raw
 //   (tools/shot2png.py makes a PNG of it).
+// - "faults" in autorun.txt does what went wrong once in the kit: a long line
+//   in the log and in the record, a profile of a task that ends, and a file
+//   buffer that is exactly full.
 // - "raster" in autorun.txt compares the rasteriser's vector code with C and
 //   draws a room for 4 s, on this core alone and with the other one.
 //
@@ -51,6 +54,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "tpk_audio.h"
@@ -127,6 +131,82 @@ static void crash_on_purpose(bool fault_in_the_record) {
         tpk_crashlog_test_wrapper_fault();
     }
     *(volatile int*)0 = 0;
+}
+
+// More on the stack than the task has, as an engine's large local arrays do.
+// The stack is in PSRAM, as a game's is.
+static __attribute__((noinline)) void deep_task(void* arg) {
+    volatile char large[24 * 1024];
+    large[0] = (char)(uintptr_t)arg;
+    ESP_LOGE(TAG, "The stack guard did not stop this (%d)", large[0]);
+    vTaskDelete(NULL);
+}
+
+static void overflow_on_purpose(void) {
+    ESP_LOGW(TAG, "Overflowing a stack on purpose");
+    tpk_sdlog_flush();
+    xTaskCreatePinnedToCoreWithCaps(deep_task, "deep", 16 * 1024, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+}
+
+// ---- "faults": what went wrong once, each with a line that says how it goes now ----
+static void short_task(void* arg) {
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(200));
+    vTaskDelete(NULL);
+}
+
+static void faults_test(void) {
+    static char text[401];
+    memset(text, 'x', sizeof(text) - 1);
+    tpk_heartbeat_record(DATA_DIR "/record.txt");
+
+    // Longer than the log's buffer on the stack: whole, and the next line stands alone
+    ESP_LOGI(TAG, "FAULTS a line of 400: %s|END", text);
+    ESP_LOGI(TAG, "FAULTS the next line");
+    tpk_heartbeat_note("FAULTS a note of 400: %s|END", text);
+
+    // The task ends after 200 ms and its memory gets other contents
+    // while the sampler still runs
+    tpk_profiler_stop(DATA_DIR "/profile.bin");
+    TaskHandle_t task = NULL;
+    if (xTaskCreatePinnedToCore(short_task, "short", 3072, NULL, 5, &task, xPortGetCoreID()) == pdPASS) {
+        tpk_profiler_start(task, xPortGetCoreID());
+        vTaskDelay(pdMS_TO_TICKS(400));
+        static void* blocks[64];
+        for (int i = 0; i < 64; i++) {
+            const size_t size = i % 8 == 0 ? 3072 : 128 + (size_t)(i % 8) * 64;
+            blocks[i]         = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+            if (blocks[i] != NULL) {
+                memset(blocks[i], 0xA5, size);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(400));
+        for (int i = 0; i < 64; i++) {
+            heap_caps_free(blocks[i]);
+        }
+        tpk_profiler_stop(DATA_DIR "/ended.bin");
+        ESP_LOGI(TAG, "FAULTS the profile of a task that ended: passed");
+        tpk_heartbeat_note("FAULTS the profile of a task that ended: passed");
+    }
+
+    // A buffer that small writes fill to the last byte, then one byte more
+    static char buffer[128 + 1];
+    buffer[128] = 0x55;
+    FILE* f     = fopen(DATA_DIR "/faults.txt", "wb");
+    bool  kept  = false;
+    if (f != NULL && setvbuf(f, buffer, _IOFBF, 128) == 0) {
+        for (int i = 0; i < 4; i++) {
+            fwrite(text, 1, 32, f);
+        }
+        fputc('y', f);
+        kept = buffer[128] == 0x55;
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+    ESP_LOGI(TAG, "FAULTS the byte behind a full file buffer: %s", kept ? "passed" : "FAILED");
+    tpk_heartbeat_note("FAULTS the byte behind a full file buffer: %s", kept ? "passed" : "FAILED");
 }
 
 // Waits in a function that runs from RAM, as code copied to PSRAM does: its
@@ -532,6 +612,12 @@ void app_main(void) {
                 crash_on_purpose(false);
             } else if (strcmp(autorun, "fault") == 0) {
                 crash_on_purpose(true);
+            } else if (strcmp(autorun, "stack") == 0) {
+                overflow_on_purpose();
+            } else if (strcmp(autorun, "faults") == 0) {
+                faults_test();
+                ESP_LOGI(TAG, "AUTORUN done");
+                leave();
             } else if (strcmp(autorun, "foreign") == 0) {
                 // The record is then another app's: the next start must
                 // drop it and run on.
