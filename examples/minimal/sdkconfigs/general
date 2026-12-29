@@ -17,3 +17,5 @@ CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n
 # The LP RAM is not cacheable: an SD card buffer that malloc puts there
 # fails its DMA (sdmmc error 0x106). Found on the badge with OpenLara.
 # CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP is not set
+# picolibc 1.8.10 writes one byte behind a full file buffer (README.md)
+CONFIG_TPK_PICOLIBC_FIX=y

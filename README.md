@@ -38,6 +38,7 @@ all, also a port whose engine has no licence or a non-free one.
 | `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
 | `tpk_menu` | One menu for the emulators: rows, options, a file list, a question, an error, a page with the keys. By keyboard, by gamepad and by mouse; the power button closes it. A test on the PC plays it through the BSP's own events | MIT. `src/tpk_menu_font.c` (the letters of Saira Regular as pax-gfx has them): OFL-1.1 AND MIT. `src/tpk_menu_icon.h` (the launcher's sign of the F1 key): MIT, Nicolai Electronics |
 | `tpk_raster` | Software rasteriser for 3D games: textured polygons with perspective, mip levels, light, lightmaps, a depth buffer, holes, blending and addition, in bands of lines that both cores take in turn. Uses the P4's vector instructions. In this form it has not run on the badge yet | MIT |
+| `tpk_picolibc_fix` | A repair of picolibc's stdio, off by default (`TPK_PICOLIBC_FIX`): `fwrite()` that fills a file's buffer exactly, then `fputc()` or `fprintf()`, wrote one byte behind the buffer | MIT |
 | `port-kit.mk` | Make targets: badgelink, install, install-metadata, install-sd, run. Refuses flash, flashmonitor and erase for `DEVICE=tanmatsu`; `make monitor P4PORT=<P4 tty>` reads the console without a reset | CC0-1.0 |
 | `examples/minimal` | An app that uses every component, with tests that run from a trigger file | `main.c` and build files: CC0-1.0 |
 
@@ -130,6 +131,9 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   start, or those functions are missing from the backtraces. The sampled
   task may end before `tpk_profiler_stop(path)`: the samples end with it.
 
+- `tpk_picolibc_fix`: nothing to call. With `CONFIG_TPK_PICOLIBC_FIX=y` the
+  linker puts it in for every file that the app writes. See "A byte behind
+  the file's buffer".
 - `tpk_menu`: `tpk_menu_init(&config)` with the machine's name, a function
   that hands out an 800 x 480 picture and one that shows it, and optional
   ones for the volume keys and for the wait. Then `tpk_menu_list(title,
@@ -172,6 +176,7 @@ an engine's `display_init` or `audio_start`.
 | `tpk_menu/src/tpk_menu.c`, `tpk_menu_draw.c`, `tpk_menu_badge.c`, `include/` | written for the kit, after the design in `emulator-menu-design/DESIGN.md` (rows, order, rules). The gamepad's directions and the repeat of a held key as in tanmatsu-picodrive `main/input.c` (8e1af2e); the mouse's travel as in tanmatsu-openttd `usb_mouse.c` | The look is that of the Commodore 64 app's menu (badgeteam/tanmatsu-c64, `main/src/menuoverlay/Theme.hpp` and `MenuController.cpp`, GPL-3.0-or-later): its colours and measurements, none of its code |
 | `tpk_menu/src/tpk_menu_font.c` | pax-gfx 1.1.2 (robotman2412/pax-graphics d0e7d4e, MIT), `src/fonts/font_bitmap_sairaregular.c`: Saira Regular, Copyright 2020 The Saira Project Authors, OFL-1.1 | drawn by pax-gfx on the PC at 18 (one to one) and at 22 (scaled), each letter kept as 4 bits a pixel (`tools/make_font.c`) |
 | `tpk_menu/src/tpk_menu_icon.h` | Nicolai-Electronics/tanmatsu-launcher `fat/tanmatsu/icons/f1.png` (98acfb4, MIT) | its colour and its mask at 4 bits a pixel (`tools/make_icon.py`) |
+| `tpk_picolibc_fix/src/tpk_picolibc_fix.c` | tanmatsu-keen `components/picolibc_put_fix/` (361935d), also in tanmatsu-forsaken and tanmatsu-eliteforce | a choice in Kconfig, because an app that points ESP-IDF at the kit's components links them all |
 | `port-kit.mk` | tanmatsu-snes `Makefile` (8a0f99a) and tanmatsu-c64 `Makefile` (6a1c065), both from Nicolai Electronics' tanmatsu-template | slug length check; refuses serial access for Tanmatsu |
 | `examples/minimal/` | the scaffold of tanmatsu-snes (8a0f99a): `Makefile`, `CMakeLists.txt`, `sdkconfigs/`, `partition_tables/16M.csv` | Tanmatsu only, no Konsool |
 
@@ -248,6 +253,7 @@ size, the ring marks, the stall limits, and these switches:
 - `TPK_DISPLAY_REFRESH_SIGNAL` (default on)
 - `TPK_CRASHLOG` (default on)
 - `TPK_CRASHLOG_STALL_TO_LAUNCHER` (default on)
+- `TPK_PICOLIBC_FIX` (default off)
 
 After an update of the kit, run `make reconfigure` once: a plain build
 keeps the old `sdkconfig`, and a new option then has no value.
@@ -475,6 +481,35 @@ the flash cache back on before it calls `esp_panic_handler()`
 (`panic_enable_cache()`), and its own handler is in flash too.
 
 Tested on the badge with the example: `fault` in the trigger file.
+
+## A byte behind the file's buffer
+
+picolibc's `fwrite()` can fill a file's buffer to the last byte with small
+writes and leave it full. The next `fputc()`, `fputs()` or `fprintf()` on
+that file then stores one byte behind the buffer, in the head of the next
+heap block, and a later `malloc()` crashes: some saved games of Descent 3
+and Commander Keen did it, always the same ones, because the lengths of the
+pieces decide it. ESP-IDF 6.0.2 has picolibc 1.8.10, and every release up to
+1.8.12 has the fault (picolibc issue 1374, repaired by pull request 1375).
+
+`CONFIG_TPK_PICOLIBC_FIX=y` in the app's `sdkconfigs/` puts a function in
+the place of `__bufio_put()` that empties a full buffer first. Use it in an
+app whose engine writes files both ways. An app with a copy of its own
+(`components/picolibc_put_fix`) removes that copy first.
+
+- With newlib the option is not there and the component is empty.
+- With a repaired picolibc the buffer is never full at that place, and the
+  function only passes the byte on. No version number tells yet which
+  release that is.
+- To check a build: `fdopen()` in the disassembly of `application.elf` names
+  `__wrap___bufio_put`.
+- An app for GraceLoader gets its files from the loader, and a repair in the
+  app does nothing there.
+
+Proof: the badge's own `libc.a` in a simulator with a checked heap, 461
+files of mixed writes: 62 wrong accesses without it, none with it, and every
+file equal to the PC's. On the badge, tanmatsu-keen's copy: 132 saves with
+the heap whole after each.
 
 ## The tests on the PC
 

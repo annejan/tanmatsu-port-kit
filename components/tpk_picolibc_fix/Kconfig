@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+menu "Tanmatsu port kit: repair of picolibc's stdio (tpk_picolibc_fix)"
+
+config TPK_PICOLIBC_FIX
+    bool "Empty a full file buffer before the next byte goes in"
+    depends on LIBC_PICOLIBC
+    default n
+    help
+        picolibc up to 1.8.12 (ESP-IDF 6.0.2 has 1.8.10) can write one byte
+        behind a file's buffer: a small fwrite() fills it to the last byte,
+        and the next fputc(), fputs() or fprintf() stores one more. That
+        byte is in the head of the next heap block, and a later malloc()
+        crashes. Switch this on in an app that writes files both ways, such
+        as an engine's saved games. It costs 70 bytes of code. Not together
+        with an app's own copy of the repair (picolibc_put_fix), or the
+        linker finds the function twice.
+
+endmenu

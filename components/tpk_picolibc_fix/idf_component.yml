@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+description: "Tanmatsu port kit: a repair of picolibc's stdio at link time (MIT)"
+license: "MIT"
+dependencies:
+  idf: ">=6.0"

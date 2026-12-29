@@ -25,6 +25,8 @@ run() {
 run tpk_sdlog test_sdlog.c
 run tpk_heartbeat test_heartbeat.c
 run tpk_profiler test_profiler.c -Wno-pointer-to-int-cast
+fix=$kit/components/tpk_picolibc_fix
+run tpk_picolibc_fix test_picolibc_fix.c -I "$fix/test" "$fix/test/model.c" "$fix/src/tpk_picolibc_fix.c" -Wl,--wrap=__bufio_put
 
 # The reader of the descriptors, badgeteam/hid-host, comes from an app's
 # managed_components: TPK_MANAGED=<that folder>, or build examples/minimal once.
