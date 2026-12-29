@@ -482,6 +482,29 @@ the flash cache back on before it calls `esp_panic_handler()`
 
 Tested on the badge with the example: `fault` in the trigger file.
 
+## A stack that overflows is in the crash record
+
+ESP-IDF's stack guard stops a task whose stack pointer leaves its stack, and
+the panic (`Stack protection fault`, MCAUSE 0x1b) goes through the kit's
+wrapper like any other. A record from the badge, of a game task with its
+stack in PSRAM (tanmatsu-tyrian, 2026-12-26):
+
+```
+W (2937) crashlog: The previous run of this app (21e3b1b0) crashed: 'Stack protection fault' on core 0 in task 'ty-game'
+W (2937) crashlog: MEPC 0x40027d44 RA 0x4002dbfc SP 0x48239c10 MCAUSE 0x0000001b MTVAL 0x00000000
+```
+
+Two things make it look as if there is no record (tanmatsu-rct noted so):
+
+- **The report is in the log of the start in between.** The badge starts the
+  app again after the crash. That start writes the report and goes to the
+  launcher by itself. When you then start the app, its log is a new file, and
+  the report is in the old one (`log.old.txt`). One more start and it is gone.
+- **"Code addresses on the stack" can be missing.** The words at the stack
+  pointer are the large array that did not fit. MEPC and RA name the function.
+
+Test it with the example: `stack` in the trigger file.
+
 ## A byte behind the file's buffer
 
 picolibc's `fwrite()` can fill a file's buffer to the last byte with small

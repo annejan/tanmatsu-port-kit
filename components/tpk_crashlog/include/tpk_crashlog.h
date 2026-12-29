@@ -39,7 +39,8 @@ static inline void tpk_crashlog_test_foreign_record(void) {}
 bool tpk_crashlog_pending(void);
 
 /// Log the report of the previous crash and of a stall in the previous run,
-/// if there is one, and forget them. A record that another app left (the
+/// if there is one, and forget them: only the start right after the crash has
+/// it, so with two log files it is in the old one after the next start. A record that another app left (the
 /// records carry the first four bytes of the ELF's SHA-256) is dropped with
 /// one log line: tpk_crashlog_pending() is false for it.
 void tpk_crashlog_report(void);
