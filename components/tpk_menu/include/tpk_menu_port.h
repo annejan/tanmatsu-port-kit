@@ -24,6 +24,9 @@ typedef struct {
 // The next event of the BSP's queue. False: there is none now.
 bool     tpk_menu_port_event(bsp_input_event_t* event);
 // The gamepad and the mouse. Without one, all of *usb is zero.
+// The menu compares the gamepad with the call before, and takes nothing for a
+// press at a call more than 250 ms after the one before. badge_hid_look()
+// gives the state so that no short press is lost by that.
 void     tpk_menu_port_usb(tpk_menu_usb_t* usb);
 // A clock in milliseconds
 uint32_t tpk_menu_port_ms(void);

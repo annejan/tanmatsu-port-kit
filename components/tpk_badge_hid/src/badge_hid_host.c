@@ -25,7 +25,8 @@
  * - the USB host stays installed when the last device is unplugged (it was uninstalled
  *   with the HID client still registered, which aborted);
  * - button presses and releases are latched (badge_hid_take_state()), so a tap, or a
- *   release and a new press, between two reads of the state is not lost.
+ *   release and a new press, between two reads of the state is not lost;
+ * - badge_hid_look() hands the changes of the gamepad to a menu one by one.
  *
  * tanmatsu-port-kit: this file as in tanmatsu-descent (components/badge_hid, 198c234).
  * BADGE_HID_NO_NAVIGATION comes from CONFIG_TPK_BADGE_HID_NO_NAVIGATION (Kconfig), and the
@@ -43,6 +44,7 @@
 #include "bsp/input.h"
 #include "esp_log.h"
 #include "esp_log_level.h"
+#include "esp_timer.h"
 #include "usb/hid.h"
 #include "usb/hid_host.h"
 #include "usb/hid_usage_keyboard.h"
@@ -79,12 +81,58 @@ static const mouse_driver_t* active_mouse_driver = NULL;
 static volatile badge_hid_state_t hid_state      = {0};
 static portMUX_TYPE               hid_state_lock = portMUX_INITIALIZER_UNLOCKED;
 
+// What badge_hid_look() has not handed out yet, under the same lock. A report that changes what is
+// down waits here; a read of the state by the app itself forgets it, because the app has seen it.
+// That is all that a game pays: a compare at a report, and three writes at a read.
+#define LOOK_WAITING 16
+static struct {
+    gamepad_report_t before;  // the gamepad before the first change that waits
+    gamepad_report_t wait[LOOK_WAITING];
+    unsigned         first, count;
+    uint8_t          clicks;       // mouse buttons that went down
+    bool             mouse_taken;  // the app read the mouse since the last look
+    int              x, y, scroll;  // the mouse, as the last look gave it
+    bool             looked;
+    int64_t          looked_us;
+} look;
+
+// What is down on a gamepad, for a menu: the buttons, and the left stick as four more
+static uint64_t look_down(const gamepad_report_t* pad) {
+    const unsigned stick = (pad->lx < 64) | (pad->lx > 192) << 1 | (pad->ly < 64) << 2 | (pad->ly > 192) << 3;
+    return (uint64_t)stick << 32 | pad->buttons.val;
+}
+
+// A new report, before it replaces the last one. The first report of a pad is no change: what is
+// down in it was down before.
+static void look_report(const gamepad_report_t* last, const gamepad_report_t* now) {
+    if (!last->valid || look_down(last) == look_down(now)) {
+        return;
+    }
+    if (look.count == 0) {
+        look.before = *last;
+    }
+    // Full: the last place gets the newest report, so in the end the pad is as it is
+    const unsigned at = look.count < LOOK_WAITING ? look.count++ : LOOK_WAITING - 1;
+    look.wait[(look.first + at) % LOOK_WAITING] = *now;
+}
+
+static void look_forget(bool mouse, bool gamepad) {
+    if (mouse) {
+        look.clicks      = 0;
+        look.mouse_taken = true;
+    }
+    if (gamepad) {
+        look.count = 0;
+    }
+}
+
 void badge_hid_get_state(badge_hid_state_t* out) {
     if (out == NULL) {
         return;
     }
     taskENTER_CRITICAL(&hid_state_lock);
     memcpy(out, (const void*)&hid_state, sizeof(*out));
+    look_forget(true, true);
     taskEXIT_CRITICAL(&hid_state_lock);
 }
 
@@ -102,6 +150,63 @@ void badge_hid_take_state(badge_hid_state_t* out, bool mouse, bool gamepad) {
         hid_state.gamepad_pressed  = 0;
         hid_state.gamepad_released = 0;
     }
+    look_forget(mouse, gamepad);
+    taskEXIT_CRITICAL(&hid_state_lock);
+}
+
+// A menu takes nothing for a press at a look more than 250 ms after the one before: when it opens,
+// what is down belongs to the game. But it is as late after a folder that it read or a page that
+// it drew, and then a press in between is the player's. So a late look gets the state as it was,
+// and the looks after it get what came since. Less than the menu's 250 ms: a look that is late here
+// and not there costs nothing.
+#define LOOK_LATE_US   (200 * 1000)
+// After so long it is no page that was drawn: an app may have run that does not read the gamepad,
+// and what was pressed there is not for the menu.
+#define LOOK_FORGET_US (3 * 1000 * 1000)
+
+void badge_hid_look(badge_hid_state_t* out) {
+    if (out == NULL) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    taskENTER_CRITICAL(&hid_state_lock);
+    const bool forget = !look.looked || now - look.looked_us > LOOK_FORGET_US;
+    const bool late   = forget || now - look.looked_us > LOOK_LATE_US;
+    look.looked       = true;
+    look.looked_us    = now;
+    if (forget) {
+        look_forget(true, true);
+    }
+    memcpy(out, (const void*)&hid_state, sizeof(*out));
+    hid_state.mouse_pressed    = 0;
+    hid_state.mouse_released   = 0;
+    hid_state.gamepad_pressed  = 0;
+    hid_state.gamepad_released = 0;
+    if (look.count > 0) {
+        if (!late) {
+            look.before = look.wait[look.first];
+            look.first  = (look.first + 1) % LOOK_WAITING;
+            look.count--;
+        }
+        out->gamepad = look.before;
+    }
+    if (late) {
+        out->mouse_pressed = 0;
+    } else {
+        out->mouse_pressed |= look.clicks;
+        look.clicks         = 0;
+    }
+    if (late && !look.mouse_taken) {
+        // How far the mouse went waits with its clicks, or they would land where the pointer was
+        out->mouse_x      = look.x;
+        out->mouse_y      = look.y;
+        out->mouse_scroll = look.scroll;
+    } else {
+        look.x      = out->mouse_x;
+        look.y      = out->mouse_y;
+        look.scroll = out->mouse_scroll;
+    }
+    look.mouse_taken = false;
     taskEXIT_CRITICAL(&hid_state_lock);
 }
 
@@ -223,6 +328,7 @@ static void hid_host_mouse_report_callback(const uint8_t* const data, const int 
     taskENTER_CRITICAL(&hid_state_lock);
     hid_state.sequence++;
     hid_state.mouse_seen     = true;
+    look.clicks              |= mouse_report.buttons.val & ~hid_state.mouse.buttons.val;
     hid_state.mouse_pressed  |= mouse_report.buttons.val & ~hid_state.mouse.buttons.val;
     hid_state.mouse_released |= hid_state.mouse.buttons.val & ~mouse_report.buttons.val;
     hid_state.mouse           = mouse_report;
@@ -365,6 +471,7 @@ static void hid_host_generic_report_callback(const uint8_t* const data, const in
     }
 
     taskENTER_CRITICAL(&hid_state_lock);
+    look_report((const gamepad_report_t*)&hid_state.gamepad, &rpt);
     hid_state.sequence++;
     hid_state.gamepad_pressed  |= rpt.usage_buttons & ~hid_state.gamepad.usage_buttons;
     hid_state.gamepad_released |= hid_state.gamepad.usage_buttons & ~rpt.usage_buttons;
@@ -762,6 +869,7 @@ static void hid_host_interface_callback(hid_host_device_handle_t         hid_dev
                 memset((void*)&hid_state.gamepad, 0, sizeof(hid_state.gamepad));
                 hid_state.gamepad.lx = hid_state.gamepad.ly = 128;
                 hid_state.gamepad.rx = hid_state.gamepad.ry = 128;
+                look.count           = 0;
             }
             taskEXIT_CRITICAL(&hid_state_lock);
             break;

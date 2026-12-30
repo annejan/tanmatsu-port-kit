@@ -17,6 +17,8 @@ void vTaskDelay(TickType_t ticks);  // the test's own
 static inline TickType_t xTaskGetTickCount(void) { return 0; }
 static inline void xTaskNotifyGive(TaskHandle_t task) { (void)task; }
 static inline uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t time) { (void)clear, (void)time; return 0; }
+typedef enum { eSetValueWithOverwrite } eNotifyAction;
+static inline void xTaskNotify(TaskHandle_t task, uint32_t value, eNotifyAction action) { (void)task, (void)value, (void)action; }
 static inline void vTaskDelete(TaskHandle_t task) { (void)task; }
 static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void)task; return 1000; }
 static inline const char* pcTaskGetName(TaskHandle_t task) { (void)task; return "main"; }

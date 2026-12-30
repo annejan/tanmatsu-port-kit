@@ -16,6 +16,8 @@ idf_component_register(
 		badge-bsp
 		usb_host_hid
 		hid-host
+	PRIV_REQUIRES
+		esp_timer
 )
 
 # A game that reads the mouse and the gamepad from badge_hid_take_state()

@@ -68,6 +68,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
 - `tpk_badge_hid`: `badge_hid_init(bsp_queue)` and `badge_hid_deinit()`.
   `badge_hid_take_state(&state, mouse, gamepad)` copies the latest mouse
   and pad state and clears the latched presses and releases.
+  `badge_hid_look(&state)` is for a menu: it gives the changes of the
+  gamepad one by one, also those that came and went between two looks.
   `gamepad_report_t.numbering` gives the pad's numbering: standard,
   PlayStation (also an ordinary DirectInput pad with twelve buttons) or
   DualShock 3.
@@ -410,6 +412,14 @@ for (;;) {
   app that keeps a table of the keys that are down forgets them when it
   opens the menu, since their releases go to the menu. A button that is
   down when the menu opens is not a press there.
+- **A short press is not lost** while the app reads a folder or draws a
+  page: each change of the gamepad waits for the menu, up to 16 of them and
+  up to 3 seconds, and a click of the mouse waits with the way the pointer
+  went. What the app itself read of the gamepad or the mouse
+  (`badge_hid_get_state()`, `badge_hid_take_state()`) does not come to the
+  menu as well. So an app that reads the state between two lists, only to
+  see whether a gamepad is there, calls
+  `badge_hid_take_state(&state, false, false)`: that takes nothing.
 - **The look** is all in `src/tpk_menu_draw.c`, with its colours and
   measurements in one table at the top. It is the look of the Commodore
   64 app's menu. The letters are Saira Regular in the pixels that pax-gfx
@@ -630,7 +640,8 @@ the heap whole after each.
 
 `test/run.sh` builds the small tests with `gcc` and the address sanitizer
 and runs them. Each includes its component's source; `test/stubs` has the few
-headers of ESP-IDF that they need. `tpk_menu` and `tpk_raster` have tests of
+headers of ESP-IDF that they need. One plays short presses and clicks to
+`tpk_menu` through `tpk_badge_hid`. `tpk_menu` and `tpk_raster` have tests of
 their own, named in their sections.
 
 ## Building the example

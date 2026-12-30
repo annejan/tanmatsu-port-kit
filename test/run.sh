@@ -35,6 +35,14 @@ run tpk_picolibc_fix test_picolibc_fix.c -I "$fix/test" "$fix/test/model.c" "$fi
 hid=${TPK_MANAGED:-$kit/examples/minimal/managed_components}/badgeteam__hid-host
 if [ -f "$hid/include/hid_gamepad.h" ]; then
     run tpk_badge_hid test_numbering.c -I "$hid/include" "$hid/src/hid_gamepad.c" "$hid/src/hid_layout.c"
+    # The menu with the real USB code. The linker drops what starts the USB
+    # host, so that the test needs no USB host.
+    menu=$kit/components/tpk_menu
+    managed=$hid/..
+    run tpk_badge_hid test_look.c -iquote "$managed/espressif__usb_host_hid/include" -I "$hid/include" \
+        -I "$managed/badgeteam__badge-bsp" -I "$menu/include" -I "$menu/src" -Wno-sign-compare -Wno-unused-parameter -Wno-missing-field-initializers -Wno-unused-function \
+        -ffunction-sections -fdata-sections -Wl,--gc-sections \
+        "$menu/src/tpk_menu.c" "$menu/src/tpk_menu_draw.c" "$menu/src/tpk_menu_font.c"
 else
     echo "tpk_badge_hid: NOT RUN, no hid-host in $hid: set TPK_MANAGED" >&2
     failed=1

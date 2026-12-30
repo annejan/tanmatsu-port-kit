@@ -31,7 +31,7 @@ void tpk_menu_port_usb(tpk_menu_usb_t* usb) {
     // wants how far since the call before
     static int        x, y, scroll;
     badge_hid_state_t state;
-    badge_hid_take_state(&state, true, true);
+    badge_hid_look(&state);  // (no press is lost while a page is drawn)
     memset(usb, 0, sizeof(*usb));
     usb->pad    = state.gamepad_seen;
     usb->report = state.gamepad;
