@@ -523,7 +523,11 @@ the step as well.
   off). It was not tried with the kit, and it is not known whether those
   reads caused the hang that was seen.
 
-Test it with the example: `hang` in the trigger file.
+Test it with the example: `hang`, `crash` or `stall` in the trigger file. On
+2026-12-30 its release build ran on the badge with each of the three and with
+a good start, all with `CONFIG_TPK_START_ENTRY=y`. Each fault left its report on
+the card and ended in the launcher; the good start left none. A second hang in
+the start that reports was only tested on a PC.
 
 An app that already uses the kit works as before after an update: without
 `tpk_start_begin()` no step has a limit, and `tpk_crashlog_pending()` and
