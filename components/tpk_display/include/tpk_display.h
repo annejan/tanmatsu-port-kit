@@ -70,7 +70,7 @@ void tpk_display_present_async(const uint16_t* picture);
 /// the picture is larger than the panel.
 esp_err_t tpk_display_present_async_sized(const uint16_t* picture, size_t width, size_t height, size_t stride);
 
-/// True while `picture` waits for the panel or the PPA reads it.
+/// True while `picture` waits for the panel or the PPA reads it. False for NULL.
 bool tpk_display_picture_busy(const uint16_t* picture);
 
 /// Wait until every offered picture is on the panel.

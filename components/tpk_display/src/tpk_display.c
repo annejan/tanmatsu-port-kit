@@ -567,7 +567,8 @@ void tpk_display_set_overlay(tpk_display_overlay_fn fn, void* ctx) {
 
 bool tpk_display_picture_busy(const uint16_t* picture) {
     taskENTER_CRITICAL(&mailbox_lock);
-    const bool busy = picture == pending || picture == reading;
+    // Both are NULL while nothing is shown, and no picture is not a busy one
+    const bool busy = picture != NULL && (picture == pending || picture == reading);
     taskEXIT_CRITICAL(&mailbox_lock);
     return busy;
 }
