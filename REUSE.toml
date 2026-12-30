@@ -5,7 +5,7 @@ version = 1
 # file covers what cannot carry a header.
 
 [[annotations]]
-path = ["README.md", "REUSE.toml", ".gitignore", "examples/minimal/.gitignore"]
+path = ["README.md", "CHANGELOG.md", "REUSE.toml", ".gitignore", "examples/minimal/.gitignore"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "CC0-1.0"

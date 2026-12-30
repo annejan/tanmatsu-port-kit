@@ -33,7 +33,7 @@ all, also a port whose engine has no licence or a non-free one.
 | `tpk_audio` | Audio output task that pulls blocks from the game's mixer | BSD-2-Clause |
 | `tpk_sdlog` | Log to the SD card through a ring buffer and a writer task, with an fsync timer | BSD-2-Clause |
 | `tpk_audio_ring` | Ring between a game that makes sound each frame and the codec, with the codec-rate measurement | MIT |
-| `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check | MIT |
+| `tpk_crashlog` | Two-run crash report that survives a second fault, stall detector with the deep stack scan and a start after it that goes to the launcher, reset-reason check. Named steps of the start with a time limit each, a report in a file for a build without a log, and an entry point that clears the flash cache | MIT |
 | `tpk_heartbeat` | Heartbeat line: frame rate, heap, and the stack each named task has left. The same line as a test record on the card, for a build without a log | MIT |
 | `tpk_profiler` | Sampling profiler, 100 samples a second; `tools/profile_report.py` makes the report | MIT |
 | `tpk_menu` | One menu for the emulators: rows, options, a file list, a question, an error, a page with the keys. By keyboard, by gamepad and by mouse; the power button closes it. A test on the PC plays it through the BSP's own events | MIT. `src/tpk_menu_font.c` (the letters of Saira Regular as pax-gfx has them): OFL-1.1 AND MIT. `src/tpk_menu_icon.h` (the launcher's sign of the F1 key): MIT, Nicolai Electronics |
@@ -107,8 +107,13 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   be 1023 characters long. A longer one ends in ` [cut]` and keeps its line
   end. The task that logs pays 256 bytes of stack for any line; one of more
   than 255 characters takes a block of PSRAM for a moment.
-- `tpk_crashlog`: `tpk_crashlog_pending()` first, then
-  `tpk_crashlog_report()`, `tpk_crashlog_report_stall()`,
+- `tpk_start.h` (in `tpk_crashlog`): `tpk_start_begin()` first, then
+  `tpk_start_step(name)` before each step of the start,
+  `tpk_start_step_limit(name, seconds)` for a step with a limit of its own,
+  and `tpk_start_done()`. See "A start that hangs".
+- `tpk_crashlog`: `tpk_crashlog_pending()` first (`tpk_start_begin()` calls
+  it), then `tpk_crashlog_report_file(path)`, or
+  `tpk_crashlog_report()` for the log alone, `tpk_crashlog_report_stall()`,
   `tpk_crashlog_watch()`, `tpk_crashlog_progress()`,
   `tpk_crashlog_pause()` and `tpk_crashlog_previous_reset_crashed()`. For code that runs
   outside flash (functions copied to PSRAM), name its range with
@@ -170,6 +175,8 @@ an engine's `display_init` or `audio_start`.
 | `tpk_audio/src/tpk_audio.c`, `include/tpk_audio.h` | tanmatsu-duke3d `components/duke3d/port/audio.c`/`.h` (9bae467) | rate, block size and task from Kconfig |
 | `tpk_audio_ring/src/tpk_audio_ring.c`, `include/tpk_audio_ring.h` | tanmatsu-snes `components/snes/port/snes_port.c` (803052a): the sound ring, `consumed_now()`, `measure_codec_rate()` | taken out of the emulator, so the mixer call became a copy or a callback |
 | `tpk_sdlog/src/tpk_sdlog.c`, `include/tpk_sdlog.h` | tanmatsu-duke3d `components/duke3d/port/sdlog.c`/`.h` (fcb608c) | fsync rule of tanmatsu-redalert `sdlog.c` (60c5825): marked unsynced after a write, synced on a warning, on stop, or 2 s after the last sync |
+| `tpk_crashlog/src/tpk_start.c`, `include/tpk_start.h` | tanmatsu-blakestone `main/start.c`/`.h` (b96f0a5) | names for the steps in place of numbers, a limit for each, the step's own task, the report through `tpk_crashlog` |
+| `tpk_crashlog/src/tpk_start_entry.c` | tanmatsu-blakestone `main/entry.c` (b96f0a5), first in tanmatsu-quake3 (6a8f08f) | a choice in Kconfig; GPL there, MIT here by its author, who is the only one in its history |
 | `tpk_crashlog/src/tpk_crashlog.c`, `include/tpk_crashlog.h` | tanmatsu-scummvm `components/scummvm/port/crashlog.c`/`.h` (21f50cc: 2048-word stall scan, 64 addresses printed 8 to a line, the stall-line overflow fix). That file is tanmatsu-descent's (3162f4d) with those fixes. | the release-build stubs became `CONFIG_TPK_CRASHLOG`, on in every build. ScummVM's PSRAM plugin range became a Kconfig option. Added a guard for `configUSE_TRACE_FACILITY` and `tpk_crashlog_previous_reset_crashed()`. A second panic while the record is written keeps the part that is there. The start after a stall goes to the launcher (tanmatsu-quake3 `main/main.c`, 6e1d446). |
 | `tpk_display/src/tpk_display.c`: `tpk_display_dump()`, and `tools/shot2png.py` | tanmatsu-descent2 `components/dxx/port/sdl12_video.c` `sdl12_video_dump()` and `tools/shot2png.py` (91934e3) | the file format is the same. The dump takes the last picture from the present task and honours the stride. The cache is refreshed only when the caller says that hardware wrote the picture. The tool is written anew and needs no Pillow. |
 | `tpk_heartbeat/src/tpk_heartbeat.c`, `include/tpk_heartbeat.h` | the test record of tanmatsu-fodder `components/openfodder/port/of_tanmatsu.cpp` (`testLine()`) and `main/main.c`; the stack left in the heartbeat of tanmatsu-descent2 `components/dxx/port/dxx_tanmatsu.cpp` (91934e3) | written anew as one component with a task of its own. The frame rate has no floating point. The largest free internal block and the reset reason's name are added. |
@@ -224,15 +231,16 @@ Each component's `idf_component.yml` lists its registry dependencies:
 
 ## Wiring, in the order of `examples/minimal/main/main.c`
 
-1. `tpk_crashlog_pending()` first thing in `app_main()`.
+1. `tpk_start_begin()` first thing in `app_main()`, and `tpk_start_step()`
+   before each step that follows, up to `tpk_start_done()` before the game's
+   loop.
 2. Initialize the BSP with `num_fbs = 2` and RGB565. `num_fbs = 1` saves
    768,000 bytes of PSRAM: `tpk_display` then draws into the buffer on
    screen, and a picture may show a seam while it changes. Mount the card and
    retry 3 times. Call `tpk_sdlog_start()`. Log the build stamp
-   (`esp_app_get_elf_sha256()`). Call `tpk_crashlog_report()`,
-   `tpk_crashlog_report_stall()` and `tpk_sdlog_flush()`. If the previous
-   run crashed or stalled (`tpk_crashlog_pending()` was true), stop the
-   log and go to the launcher.
+   (`esp_app_get_elf_sha256()`). Call `tpk_crashlog_report_file()` and
+   `tpk_sdlog_flush()`. If the previous run crashed or stalled, or its start
+   hung (`tpk_start_begin()` was true), stop the log and go to the launcher.
 3. `tpk_crashlog_watch()`, and call `tpk_crashlog_progress()` from the
    event pump. A stall detector that nothing feeds restarts a healthy game
    after 30 s. The start after that restart reports the stall and goes to
@@ -258,6 +266,7 @@ size, the ring marks, the stall limits, and these switches:
 - `TPK_DISPLAY_REFRESH_SIGNAL` (default on)
 - `TPK_CRASHLOG` (default on)
 - `TPK_CRASHLOG_STALL_TO_LAUNCHER` (default on)
+- `TPK_START_ENTRY` (default off)
 - `TPK_PICOLIBC_FIX` (default off)
 
 After an update of the kit, run `make reconfigure` once: a plain build
@@ -270,9 +279,11 @@ them:
 - `CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y` (debug) or
   `CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT=y` (release). Not
   `PANIC_PRINT_HALT`.
-- `CONFIG_FREERTOS_USE_TRACE_FACILITY=y`, for the stall detector. Without
-  it, as in the release fragment, `tpk_crashlog_watch()` only logs a
-  warning.
+- `CONFIG_FREERTOS_USE_TRACE_FACILITY=y`, for the stall detector, in the
+  release fragment too. Without it `tpk_crashlog_watch()` does nothing. The
+  compiler then warns at the call ("no stall detector"). Up to 0.2.1 the
+  example's release fragment switched it off, and a release that copied it
+  has no stall detector.
 - `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP` not set.
 
 A port whose `linker.lf` moves `.bss` to PSRAM must not move the audio
@@ -467,6 +478,61 @@ the result of `tpk_raster_test()` in each port: 0 is a pass, and with any
 other number the C code draws, slower but right. The word `raster` in the
 example's trigger file does it with nobody at the badge.
 
+## A start that hangs
+
+Until the first picture the panel keeps the launcher's blue. A start that
+waits there for ever looks like a crash, but it is no panic: nothing restarts
+the badge, and nothing is left behind. Such waits exist: the clock and the
+lanes of the panel, a read from the panel, and a busy I2C bus have loops
+without an end in ESP-IDF 6.0.2. Seen once on the badge with a released game;
+its cause is not known.
+
+`tpk_start_step("card")` writes the name of the step to RTC memory and gives
+it `CONFIG_TPK_START_STEP_SECONDS` (20). When the time is over, a timer keeps
+where the task of that step waits and restarts the badge into the app. That
+start is for the report only, as after a crash:
+
+```
+Version v0.3.0, ELF 012345678, reports what ended its last run (reset reason 3)
+The last start of this app (01234567) hung for 20 s in its step 'badge'
+Task 'main' was ready, MEPC 0x4001a2b4 RA 0x4001a2b0
+Code addresses on its stack: 0x4001a2b0 0x40012c44
+```
+
+(The numbers are made up.) If the start for the report hangs too, the badge
+goes to the launcher without one. After a crash in the start the report names
+the step as well.
+
+- **The file.** `tpk_crashlog_report_file("/sd/game/crash.txt")` writes the
+  report of a crash, a stall or a hang to a file, in every build. It needs no
+  log and no log level. A start after a good run does not touch the file, and
+  the report before this one is kept as `crash.old.txt`.
+- **A step that may take long.** Name it again for each try (the card), or
+  give it a limit of its own. A question to the player gets 0, no limit.
+- **After `tpk_start_done()`** the stall detector is what looks. Call
+  `tpk_crashlog_watch()` before it.
+- **Before `app_main()`** there is no limit from the kit and no report. In
+  ESP-IDF's source the bootloader's watchdog runs until the last step before
+  `app_main()`; what it does on the badge was not tried.
+  `CONFIG_TPK_START_ENTRY=y` adds a mark that a debugger can read
+  (`tpk_start_marks.entry`), and drops the flash cache lines that the AppFS
+  bootloader can leave with the wrong bytes. An app with an entry point of
+  its own (`main/entry.c` and `-Wl,-e`) takes that out first.
+- **The panel's reads.** `mipi_dsi_abstraction` has an option that limits
+  them, `CONFIG_MIPI_DSI_ABSTRACTION_USE_VENDORED_ESP_HAL_LCD` (default
+  off). It was not tried with the kit, and it is not known whether those
+  reads caused the hang that was seen.
+
+Test it with the example: `hang` in the trigger file.
+
+An app that already uses the kit works as before after an update: without
+`tpk_start_begin()` no step has a limit, and `tpk_crashlog_pending()` and
+`tpk_crashlog_report()` do what they did. To switch: replace the first by
+`tpk_start_begin()`, the second by `tpk_crashlog_report_file()`, name the
+steps, and set `CONFIG_FREERTOS_USE_TRACE_FACILITY=y` in
+`sdkconfigs/release`. Then delete `sdkconfig_tanmatsu-release` before the
+build: that file keeps the old value, and `make reconfigure` does not change it.
+
 ## What a second fault in the panic handler did
 
 ESP-IDF counts the entries of its panic handler and restarts without a word
@@ -576,7 +642,8 @@ make install && make run  # on the badge, over badgelink only
 Tests with nobody at the badge: put one word in `/sd/tpk-minimal/autorun.txt`
 and start the app. It does the test 2 s after the start and removes the
 file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
-`log.old.txt`.
+`log.old.txt`. The report of `crash`, `fault`, `stack`, `stall` and `hang` is in
+`/sd/tpk-minimal/crash.txt` as well, in a release build only there.
 
 | Word | Key | What it does | What to find |
 |---|---|---|---|
@@ -589,3 +656,4 @@ file. The log is `/sd/tpk-minimal/log.txt`; the run before it is
 | `stack` | | a task with more on its stack than it has | the next start logs "crashed: 'Stack protection fault'" with the task `deep`, and goes to the launcher |
 | `faults` | | a line of 400 characters in the log and in the record, a profile of a task that ends, a file buffer that is exactly full, a start of the sound at volume 0, then the launcher | the long line with `\|END`, "FAULTS the next line" on a line of its own, three lines that end in `passed`, "AUTORUN done" |
 | `stall` | F2 | stops feeding the stall detector | after 30 s a restart; that start logs "The previous run stalled" and goes to the launcher |
+| `hang` | | stops for ever in a step of the start | after 20 s a restart; that start logs "hung for 20 s in its step 'hang on purpose'" and goes to the launcher |
