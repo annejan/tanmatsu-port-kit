@@ -225,7 +225,9 @@ Each component's `idf_component.yml` lists its registry dependencies:
 ## Wiring, in the order of `examples/minimal/main/main.c`
 
 1. `tpk_crashlog_pending()` first thing in `app_main()`.
-2. Initialize the BSP with `num_fbs = 2` and RGB565. Mount the card and
+2. Initialize the BSP with `num_fbs = 2` and RGB565. `num_fbs = 1` saves
+   768,000 bytes of PSRAM: `tpk_display` then draws into the buffer on
+   screen, and a picture may show a seam while it changes. Mount the card and
    retry 3 times. Call `tpk_sdlog_start()`. Log the build stamp
    (`esp_app_get_elf_sha256()`). Call `tpk_crashlog_report()`,
    `tpk_crashlog_report_stall()` and `tpk_sdlog_flush()`. If the previous

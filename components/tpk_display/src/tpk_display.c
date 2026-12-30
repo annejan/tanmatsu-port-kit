@@ -221,12 +221,20 @@ esp_err_t tpk_display_init(size_t width, size_t height) {
 
     size_t panel_bytes = panel_width * panel_height * sizeof(uint16_t);
 
-    if (bsp_display_get_panel(&panel_handle) == ESP_OK &&
-        esp_lcd_dpi_panel_get_frame_buffer(panel_handle, 2, (void**)&panel_fb, (void**)&panel_fb_back) == ESP_OK &&
-        panel_fb != NULL) {
-        // Nothing but us writes these, so the letterbox is painted only when the
-        // picture size changes (tpk_display_set_picture_size).
-    } else {
+    // The driver refuses a call for more buffers than the BSP was told to make
+    // (num_fbs), so with one buffer ask again for that one: a scratch buffer
+    // of the same size would take back the memory that num_fbs = 1 saves.
+    bool direct = false;
+    if (bsp_display_get_panel(&panel_handle) == ESP_OK) {
+        direct = esp_lcd_dpi_panel_get_frame_buffer(panel_handle, 2, (void**)&panel_fb, (void**)&panel_fb_back) == ESP_OK;
+        if (!direct) {
+            panel_fb_back = NULL;
+            direct        = esp_lcd_dpi_panel_get_frame_buffer(panel_handle, 1, (void**)&panel_fb) == ESP_OK;
+        }
+    }
+    // Nothing but us writes the driver's buffers, so the letterbox is painted
+    // only when the picture size changes (tpk_display_set_picture_size).
+    if (!direct || panel_fb == NULL) {
         ESP_LOGW(TAG, "No direct framebuffer access, drawing into a scratch buffer and blitting");
         panel_fb      = NULL;
         panel_fb_back = NULL;
@@ -247,7 +255,7 @@ esp_err_t tpk_display_init(size_t width, size_t height) {
     }
 
     ESP_LOGI(TAG, "Panel %ux%u, %s%s", (unsigned)panel_width, (unsigned)panel_height, ppa_client ? "PPA" : "CPU",
-             panel_fb_back ? ", double buffered" : "");
+             panel_fb_back ? ", double buffered" : (panel_fb ? ", one buffer" : ""));
     res = tpk_display_set_picture_size(width, height);
     if (res == ESP_OK) {
         // No picture is on its way yet: black borders from the start, not
@@ -367,14 +375,18 @@ static void present_now(const uint16_t* picture, const layout_t* offered) {
         return;
     }
 
-    // With two buffers draw off screen; with one, into the visible one.
+    // With two buffers draw off screen; with one, into the visible one, where
+    // a picture may show a seam while it changes.
     uint16_t* draw_fb   = panel_fb_back != NULL ? panel_fb_back : (panel_fb != NULL ? panel_fb : scratch);
     area_t*   draw_area = panel_fb_back != NULL ? &area_back : (panel_fb != NULL ? &area_front : &area_scratch);
     if (draw_fb == NULL) {
         return;
     }
 
-    if (panel_fb_back != NULL && last_flip_us != 0) {
+    // With one buffer the drawing starts right after a refresh, when the panel
+    // tells it: that leaves the most time before the panel reads the picture.
+    const bool one_buffer = panel_fb != NULL && panel_fb_back == NULL && tpk_panel_refresh_available();
+    if ((panel_fb_back != NULL || one_buffer) && last_flip_us != 0) {
         // The refresh after the last flip: given already when it came while
         // this task waited for a picture
         const bool freed = tpk_panel_refresh_available() && tpk_panel_refresh_wait(FLIP_SIGNAL_MS);
