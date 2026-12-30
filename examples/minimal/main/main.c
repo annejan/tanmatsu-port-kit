@@ -5,7 +5,10 @@
 //
 // - The crash record first, then the SD log, the build stamp and the report
 //   of a previous crash or stall. A run after a crash only reports it and
-//   goes to the launcher.
+//   goes to the launcher. The report is in /sd/tpk-minimal/crash.txt too,
+//   the only one that a release build leaves.
+// - The steps of the start have names and a limit of 20 s each (tpk_start.h).
+//   "hang" in autorun.txt stops in one of them.
 // - A 320x240 test picture, scaled and rotated by the PPA, presented through
 //   the mailbox from three pictures.
 // - A 440 Hz tone for one second through the sound ring, at the codec's
@@ -66,6 +69,7 @@
 #include "tpk_profiler.h"
 #include "tpk_raster.h"
 #include "tpk_sdlog.h"
+#include "tpk_start.h"
 
 static char const TAG[] = "minimal";
 
@@ -87,6 +91,7 @@ static const struct {
 static esp_err_t mount_sd_card(void) {
     esp_err_t err = ESP_FAIL;
     for (int attempt = 0; attempt < 3; attempt++) {
+        tpk_start_step("card");
         err = bsp_storage_mount(BSP_STORAGE_TYPE_SDCARD, SD_ROOT);
         if (err == ESP_OK) {
             return ESP_OK;
@@ -479,7 +484,7 @@ static void leave(void) {
 }
 
 void app_main(void) {
-    const bool crashed = tpk_crashlog_pending();
+    const bool crashed = tpk_start_begin();  // or the last start hung
 #if !CONFIG_TPK_CRASHLOG
     // Without the panic wrapper nothing clears the app slot after a crash:
     // go to the launcher instead of starting again.
@@ -488,6 +493,7 @@ void app_main(void) {
     }
 #endif
 
+    tpk_start_step("settings");
     esp_err_t res = nvs_flash_init();
     if (res == ESP_ERR_NVS_NO_FREE_PAGES || res == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
@@ -501,6 +507,7 @@ void app_main(void) {
                 .num_fbs                = 2,  // the PPA draws into one while the other is on screen
             },
     };
+    tpk_start_step("badge");
     res = bsp_device_initialize(&bsp_configuration);
     if (res != ESP_OK) {
         ESP_LOGE(TAG, "Failed to initialize the BSP: %s", esp_err_to_name(res));
@@ -515,6 +522,7 @@ void app_main(void) {
     // Every gamepad report otherwise logs a line, about 45 a second.
     esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
 
+    tpk_start_step("report");
     // The build stamp changes at every link: sha256sum of the saved ELF files
     // finds the build that wrote this log.
     const esp_app_desc_t* app = esp_app_get_description();
@@ -522,9 +530,9 @@ void app_main(void) {
     esp_app_get_elf_sha256(elf, sizeof(elf));
     ESP_LOGI(TAG, "Port kit example %s, ELF %s", app->version, elf);
 
-    // A crash early in start-up must not take its own report with it.
-    tpk_crashlog_report();
-    tpk_crashlog_report_stall();
+    // A crash early in start-up must not take its own report with it. A
+    // release build has no log: this file is all that it leaves.
+    tpk_crashlog_report_file(DATA_DIR "/crash.txt");
     tpk_sdlog_flush();
     if (crashed) {
         // This run only reports the crash of the previous one: in the log,
@@ -546,6 +554,12 @@ void app_main(void) {
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), xPortGetCoreID());
     }
 
+    if (strcmp(autorun, "hang") == 0) {
+        tpk_start_step("hang on purpose");
+        for (;;) {
+        }
+    }
+
     // The heartbeat: frame rate, heap, and the stack this task has left. In
     // a build without a log it makes no line, unless a test asks for the
     // record on the card.
@@ -560,6 +574,7 @@ void app_main(void) {
     }
 
     // Picture
+    tpk_start_step("picture");
     uint16_t* pictures[3];
     for (int i = 0; i < 3; i++) {
         pictures[i] = tpk_display_alloc_buffer(PIC_W, PIC_H);
@@ -574,6 +589,7 @@ void app_main(void) {
     }
 
     // Sound: start before the first frame, measure, then mix at that rate.
+    tpk_start_step("sound");
     if (tpk_audio_ring_start() != ESP_OK) {
         ESP_LOGE(TAG, "The sound did not start");
         leave();
@@ -581,6 +597,7 @@ void app_main(void) {
     const uint32_t rate = tpk_audio_ring_measure_rate();
 
     // USB
+    tpk_start_step("usb");
     QueueHandle_t input = NULL;
     bsp_input_get_queue(&input);
     if (bsp_power_set_usb_host_boost_enabled(true) == ESP_OK && badge_hid_init(input) != ESP_OK) {
@@ -595,6 +612,7 @@ void app_main(void) {
     const int64_t  start_us   = esp_timer_get_time();
     bool           profiling  = have_card;
     int            size       = 0;  // index in sizes[]
+    tpk_start_done();
 
     for (;;) {
         // Events: the badge's keys, and what badge_hid posts for a USB keyboard

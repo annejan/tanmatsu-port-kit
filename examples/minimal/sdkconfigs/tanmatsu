@@ -52,3 +52,5 @@ CONFIG_FATFS_MAX_LFN=255
 # logs the reset reason to the SD card) instead of halting on a frozen screen.
 CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+# The kit's entry point: drops stale lines of the flash cache (README.md)
+CONFIG_TPK_START_ENTRY=y

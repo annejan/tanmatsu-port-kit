@@ -9,4 +9,6 @@ CONFIG_ESP_CONSOLE_NONE=y
 # CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set
 CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT=y
 # CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT is not set
-# CONFIG_FREERTOS_USE_TRACE_FACILITY is not set
+# The stall detector needs it. Without it a game that stands still stays so,
+# and nothing is left behind.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
