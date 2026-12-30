@@ -25,6 +25,7 @@ bool tpk_crashlog_previous_reset_crashed(void);
 static inline bool tpk_crashlog_pending(void) { return false; }
 static inline void tpk_crashlog_report(void) {}
 static inline void tpk_crashlog_report_stall(void) {}
+static inline bool tpk_crashlog_report_file(const char* path) { (void)path; return false; }
 static inline void tpk_crashlog_watch(void) {}
 static inline void tpk_crashlog_code_range(const void* from, const void* to) { (void)from; (void)to; }
 static inline void tpk_crashlog_progress(void) {}
@@ -49,10 +50,22 @@ void tpk_crashlog_report(void);
 /// tpk_crashlog_report() does this too.
 void tpk_crashlog_report_stall(void);
 
+/// In place of tpk_crashlog_report(), also for a release build without a log:
+/// the same report, and after a crash, a stall or a start that hung
+/// (tpk_start.h) the lines go to the file `path` as well, with the app's
+/// version and ELF in front. Any other start leaves the file alone. The file
+/// that was there is kept: "crash.txt" becomes "crash.old.txt". True when a
+/// report was written whole. Mount the card first.
+bool tpk_crashlog_report_file(const char* path);
+
 /// Start the stall detector: when tpk_crashlog_progress() is not called for
 /// CONFIG_TPK_CRASHLOG_STALL_SECONDS, it records where every task waits and
 /// restarts the badge. The next start then goes to the launcher
-/// (tpk_crashlog_pending()). Needs CONFIG_FREERTOS_USE_TRACE_FACILITY.
+/// (tpk_crashlog_pending()). Needs CONFIG_FREERTOS_USE_TRACE_FACILITY:
+/// without it this does nothing, and the compiler warns at the call.
+#if !CONFIG_FREERTOS_USE_TRACE_FACILITY
+__attribute__((warning("no stall detector: set CONFIG_FREERTOS_USE_TRACE_FACILITY=y for this build, release too")))
+#endif
 void tpk_crashlog_watch(void);
 
 /// Code outside flash that belongs in a stall record, such as functions that

@@ -49,4 +49,33 @@ config TPK_CRASHLOG_WATCH_TASK_NAME
     depends on TPK_CRASHLOG
     default "tpk-watch"
 
+config TPK_START_STEP_SECONDS
+    int "Seconds that a step of the start may take"
+    depends on TPK_CRASHLOG
+    range 1 600
+    default 20
+    help
+        For an app that names the steps of its start (tpk_start.h). A step
+        that takes longer ends in a restart, a report and the launcher. Keep
+        it above 10: the coprocessor may take 10 s for one answer. A step can
+        have its own limit: tpk_start_step_limit().
+
+config TPK_START_ENTRY
+    bool "The kit's entry point, before ESP-IDF's own start"
+    depends on TPK_CRASHLOG && IDF_TARGET_ESP32P4
+    default n
+    help
+        Drops the flash cache lines that the AppFS bootloader left, which can
+        hold the wrong bytes, and marks that the app's first instruction ran.
+        Leave it off in an app with an entry point of its own (main/entry.c
+        with -Wl,-e in several ports): remove that one first.
+
+config TPK_START_ENTRY_FLASH_MB
+    int "Megabytes of the app in flash whose cache lines it drops"
+    depends on TPK_START_ENTRY
+    range 1 16
+    default 4
+    help
+        At least the size of the app's file.
+
 endmenu

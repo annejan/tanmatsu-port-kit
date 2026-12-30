@@ -6,5 +6,5 @@
 #pragma once
 #include <stdint.h>
 typedef struct {
-    uint32_t mepc, ra, sp, others[34];
+    uint32_t mepc, ra, sp, others[31], mcause, mtval, mhartid;
 } RvExcFrame;

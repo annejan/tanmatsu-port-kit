@@ -6,3 +6,4 @@ typedef enum {
     ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO, ESP_RST_USB, ESP_RST_JTAG
 } esp_reset_reason_t;
 static inline esp_reset_reason_t esp_reset_reason(void) { return ESP_RST_SW; }
+void esp_restart(void) __attribute__((noreturn));  // the test's own

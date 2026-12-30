@@ -27,8 +27,11 @@
 
 #include "sdkconfig.h"
 
+#include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "bootloader_common.h"
 #include "esp_app_desc.h"
@@ -43,6 +46,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "riscv/rvruntime-frames.h"
+#include "tpk_crashlog_private.h"
 
 #if CONFIG_TPK_CRASHLOG  // the panic wrapper and the stall detector
 
@@ -91,6 +95,34 @@ static void clear_app_slot(void) {
 #if CONFIG_BOOTLOADER_RESERVE_RTC_MEM
     memset(bootloader_common_get_rtc_retain_mem()->custom, 0, sizeof(uint64_t));
 #endif
+}
+
+uint32_t tpk_crashlog_app(void) {
+    return app_id;
+}
+
+void tpk_crashlog_to_launcher(void) {
+    clear_app_slot();
+    esp_restart();
+}
+
+// The report's lines. A release build has no log: ESP_LOGW is nothing there,
+// and the file gets the lines from here. It is written with fwrite() only
+// (see tpk_picolibc_fix).
+static FILE* report_file = NULL;
+static bool  report_whole;
+
+void tpk_crashlog_line(const char* format, ...) {
+    char    line[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line) - 1, format, args);  // room for the line end
+    va_end(args);
+    ESP_LOGW(TAG, "%s", line);
+    if (report_file != NULL) {
+        strcat(line, "\n");
+        report_whole &= fwrite(line, 1, strlen(line), report_file) == strlen(line);
+    }
 }
 
 void tpk_crashlog_test_wrapper_fault(void) {
@@ -172,7 +204,9 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
 #define STALLED_MAGIC 0x5a11ed03u
 static RTC_NOINIT_ATTR uint32_t stall_restart;
 
-bool tpk_crashlog_pending(void) {
+static bool fault_before = false;  // what tpk_crashlog_pending() said
+
+static bool find_fault(void) {
     const bool stalled = stall_restart == (STALLED_MAGIC ^ app_id);
     stall_restart      = 0;
     if ((record.magic == RECORDING_MAGIC || record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC) &&
@@ -196,22 +230,27 @@ bool tpk_crashlog_pending(void) {
     return true;
 }
 
+bool tpk_crashlog_pending(void) {
+    fault_before = find_fault();
+    return fault_before;
+}
+
 static void report_crash(void) {
     if (dropped_foreign) {
         dropped_foreign = false;
-        ESP_LOGW(TAG, "Dropped the crash record of another app (%08lx); this app is %08lx",
-                 (unsigned long)dropped_app, (unsigned long)app_id);
+        tpk_crashlog_line("Dropped the crash record of another app (%08lx); this app is %08lx",
+                          (unsigned long)dropped_app, (unsigned long)app_id);
     }
     if (record.magic != REPORT_MAGIC) {
         return;
     }
     record.magic = 0;
 
-    ESP_LOGW(TAG, "The previous run of this app (%08lx) crashed: '%s' on core %d in task '%.16s'",
-             (unsigned long)record.app, record.reason, record.core, record.task);
-    ESP_LOGW(TAG, "MEPC 0x%08lx RA 0x%08lx SP 0x%08lx MCAUSE 0x%08lx MTVAL 0x%08lx", (unsigned long)record.mepc,
-             (unsigned long)record.ra, (unsigned long)record.sp, (unsigned long)record.mcause,
-             (unsigned long)record.mtval);
+    tpk_crashlog_line("The previous run of this app (%08lx) crashed: '%s' on core %d in task '%.16s'",
+                      (unsigned long)record.app, record.reason, record.core, record.task);
+    tpk_crashlog_line("MEPC 0x%08lx RA 0x%08lx SP 0x%08lx MCAUSE 0x%08lx MTVAL 0x%08lx", (unsigned long)record.mepc,
+                      (unsigned long)record.ra, (unsigned long)record.sp, (unsigned long)record.mcause,
+                      (unsigned long)record.mtval);
     // Words on the stack that point into code are likely return addresses:
     // the closest thing to a backtrace without frame pointers.
     char line[160];
@@ -221,16 +260,16 @@ static void report_crash(void) {
         if (esp_ptr_executable((void*)word)) {
             len += snprintf(line + len, sizeof(line) - len, " 0x%08lx", (unsigned long)word);
             if (len > (int)sizeof(line) - 12) {
-                ESP_LOGW(TAG, "Code addresses on the stack:%s", line);
+                tpk_crashlog_line("Code addresses on the stack:%s", line);
                 len = 0;
             }
         }
     }
     if (len > 0) {
-        ESP_LOGW(TAG, "Code addresses on the stack:%s", line);
+        tpk_crashlog_line("Code addresses on the stack:%s", line);
     }
     if (record.cut_short) {
-        ESP_LOGW(TAG, "A second fault cut this record short: the task or the stack can be missing");
+        tpk_crashlog_line("A second fault cut this record short: the task or the stack can be missing");
     }
 }
 
@@ -239,6 +278,41 @@ void tpk_crashlog_report(void) {
     // A stall makes tpk_crashlog_pending() true as well, and a port that
     // goes to the launcher after this call must not lose that report.
     tpk_crashlog_report_stall();
+    tpk_start_report();
+}
+
+bool tpk_crashlog_report_file(const char* path) {
+    if (!fault_before && !tpk_start_hung()) {
+        tpk_crashlog_report();  // a record of another app is dropped with a line in the log
+        return false;
+    }
+    // "crash.txt" to "crash.old.txt"; a name without a dot gets ".old"
+    char        old[128];
+    const char* name = strrchr(path, '/');
+    const char* dot  = strrchr(name != NULL ? name : path, '.');
+    const int   stem = dot != NULL ? (int)(dot - path) : (int)strlen(path);
+    if (snprintf(old, sizeof(old), "%.*s.old%s", stem, path, path + stem) < (int)sizeof(old) &&
+        access(path, F_OK) == 0) {
+        remove(old);  // FAT renames to no name that is there
+        rename(path, old);
+    }
+    report_file  = fopen(path, "wb");
+    report_whole = report_file != NULL;
+    if (report_file == NULL) {
+        ESP_LOGW(TAG, "No report in %s: errno %d", path, errno);
+    }
+    char elf[17] = "";
+    esp_app_get_elf_sha256(elf, sizeof(elf));
+    tpk_crashlog_line("Version %s, ELF %s, reports what ended its last run (reset reason %d)",
+                      esp_app_get_description()->version, elf, (int)esp_reset_reason());
+    tpk_crashlog_report();
+    fault_before = false;
+    if (report_file != NULL) {
+        report_whole &= fflush(report_file) == 0 && fsync(fileno(report_file)) == 0;
+        report_whole &= fclose(report_file) == 0;
+        report_file = NULL;
+    }
+    return report_whole;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,11 +457,11 @@ void tpk_crashlog_report_stall(void) {
     }
     stall.magic = 0;
     if (stall.app != app_id) {
-        ESP_LOGW(TAG, "Dropped the stall record of another app (%08lx)", (unsigned long)stall.app);
+        tpk_crashlog_line("Dropped the stall record of another app (%08lx)", (unsigned long)stall.app);
         return;
     }
     static const char* states[] = {"running", "ready", "blocked", "suspended", "deleted", "invalid"};
-    ESP_LOGW(TAG, "The previous run stalled for %d s; where each task was:", STALL_SECONDS);
+    tpk_crashlog_line("The previous run stalled for %d s; where each task was:", STALL_SECONDS);
     for (int i = 0; i < stall.count && i < STALL_TASKS; i++) {
         const stall_task_t* t = &stall.tasks[i];
         char                line[STALL_CODE_WORDS * 11 + 1];
@@ -396,12 +470,12 @@ void tpk_crashlog_report_stall(void) {
         for (int w = 0; w < STALL_CODE_WORDS && t->code[w] != 0 && len + 11 < sizeof(line); w++) {
             len += snprintf(line + len, sizeof(line) - len, " 0x%08lx", (unsigned long)t->code[w]);
         }
-        ESP_LOGW(TAG, "  %-16.16s %-9s core %d MEPC 0x%08lx RA 0x%08lx", t->name,
-                 states[t->state < 6 ? t->state : 5], t->core == 0 || t->core == 1 ? t->core : -1,
-                 (unsigned long)t->mepc, (unsigned long)t->ra);
+        tpk_crashlog_line("  %-16.16s %-9s core %d MEPC 0x%08lx RA 0x%08lx", t->name,
+                          states[t->state < 6 ? t->state : 5], t->core == 0 || t->core == 1 ? t->core : -1,
+                          (unsigned long)t->mepc, (unsigned long)t->ra);
         // The log takes lines of about 200 characters: 8 addresses a line.
         for (size_t off = 0; off < len; off += 88) {
-            ESP_LOGW(TAG, "    stack:%.88s", line + off);
+            tpk_crashlog_line("    stack:%.88s", line + off);
         }
     }
 }

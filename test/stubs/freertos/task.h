@@ -22,3 +22,15 @@ static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void
 static inline const char* pcTaskGetName(TaskHandle_t task) { (void)task; return "main"; }
 typedef enum { eRunning, eReady, eBlocked, eSuspended, eDeleted } eTaskState;
 eTaskState eTaskGetState(TaskHandle_t task);  // the test's own
+// For the stall record: the task's name, state and saved context
+#define configMAX_PRIORITIES 25
+typedef struct {
+    TaskHandle_t xHandle;
+    const char*  pcTaskName;
+    eTaskState   eCurrentState;
+} TaskStatus_t;
+UBaseType_t uxTaskGetSystemState(TaskStatus_t* status, UBaseType_t size, uint32_t* time);  // the test's own
+UBaseType_t uxTaskGetNumberOfTasks(void);
+TaskHandle_t xTaskGetCurrentTaskHandle(void);
+static inline TaskHandle_t xTaskGetCurrentTaskHandleForCore(BaseType_t core) { (void)core; return xTaskGetCurrentTaskHandle(); }
+static inline BaseType_t xTaskGetCoreID(TaskHandle_t task) { (void)task; return 0; }
