@@ -2,6 +2,17 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
+## 0.4.2 (unreleased)
+
+- `tpk_heartbeat`: with ESP-IDF v6.1 and later the "least" free internal RAM
+  was too low by the pool of `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`, 64 KB in
+  most ports. It is right now, and counts from the first call of
+  `tpk_heartbeat_start()` or `tpk_heartbeat_record()`, not from the reset; the
+  same holds for PSRAM. With v6.0.2 nothing changes.
+- After an update nothing has to change in a port. A port on v6.1 that calls
+  `heap_caps_monitor_local_minimum_free_size_start()` only for this fault can
+  leave that call out: README.md, "The least free heap".
+
 ## 0.4.1 (2026-12-31)
 
 - The kit builds with ESP-IDF v6.1.1 without a warning: `tpk_display` uses the

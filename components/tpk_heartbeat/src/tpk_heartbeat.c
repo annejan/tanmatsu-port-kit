@@ -26,6 +26,7 @@
 
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -105,6 +106,24 @@ static const char* reset_name(esp_reset_reason_t reason) {
     }
 }
 
+// The least free heap counts from here with ESP-IDF v6.1 and later, not from
+// the reset. Such a version takes 0 for the lowest size that a heap ever had
+// when the heap is added after the start (heap_caps_add_region_with_caps() in
+// heap_caps_init.c), and the pool of CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL is
+// added then: the least internal RAM reads too low by that pool, for ever.
+// There is no call to leave one heap out or to correct one, so all of them
+// start again. What ESP-IDF counted before comes back with
+// heap_caps_monitor_local_minimum_free_size_stop(), the fault with it. An app
+// that starts the count again itself, for a level or a step, can go on so.
+static void count_least(void) {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 0) && CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL > 0
+    static atomic_flag counts = ATOMIC_FLAG_INIT;
+    if (!atomic_flag_test_and_set(&counts)) {
+        heap_caps_monitor_local_minimum_free_size_start();
+    }
+#endif
+}
+
 static void beat_task_entry(void* arg) {
     (void)arg;
     static char line[400];
@@ -154,6 +173,7 @@ static void beat_task_entry(void* arg) {
 }
 
 void tpk_heartbeat_start(unsigned seconds) {
+    count_least();
     beat_seconds = seconds != 0 ? seconds : CONFIG_TPK_HEARTBEAT_SECONDS;
     if (beat_task == NULL &&
         xTaskCreatePinnedToCore(beat_task_entry, CONFIG_TPK_HEARTBEAT_TASK_NAME, CONFIG_TPK_HEARTBEAT_TASK_STACK, NULL,

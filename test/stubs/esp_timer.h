@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <stdint.h>
-static inline int64_t esp_timer_get_time(void) { return 1234000; }
+__attribute__((unused)) static int64_t timer_now_us = 1234000;  // a test may move it on
+static inline int64_t esp_timer_get_time(void) { return timer_now_us; }
 typedef void* esp_timer_handle_t;
 typedef struct {
     void (*callback)(void*);

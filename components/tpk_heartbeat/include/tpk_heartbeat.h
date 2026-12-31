@@ -29,6 +29,10 @@ extern "C" {
 
 /// Start the heartbeat: a line every `seconds` (0: CONFIG_TPK_HEARTBEAT_SECONDS)
 /// in the log. A second call only changes the time between lines.
+///
+/// With ESP-IDF v6.1 and later the "least" free heap in the line, and
+/// heap_caps_get_minimum_free_size() in the whole app, count from the first
+/// call, not from the reset (README.md, "The least free heap").
 void tpk_heartbeat_start(unsigned seconds);
 
 /// Name a task for the line: "stack <task's name> N left", the fewest free

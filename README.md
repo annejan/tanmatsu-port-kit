@@ -376,7 +376,9 @@ start: application ee1a3d2-dirty, built Dec 25 2026 17:53:35, ELF 563935fe6, res
 These lines are from the example's release build on the badge
 (2026-12-25). "stack main 6900 left" is the fewest free bytes the stack of
 the task `main` ever had. The text after the `;` is the app's own part.
-The first line of a run covers the start-up, so its frame rate is low. Name the game's task with `tpk_heartbeat_watch_stack()`:
+The first line of a run covers the start-up, so its frame rate is low.
+"least" is the least free heap since the reset, or since the heartbeat started
+("The least free heap", below). Name the game's task with `tpk_heartbeat_watch_stack()`:
 a level load that fills the stack shows here before it overflows. A debug
 build has the line in its log. A build without a log makes no line, until
 `tpk_heartbeat_record("/sd/<game>/record.txt")` switches the record on.
@@ -395,6 +397,25 @@ for it. Remove the file before the test: lines are added at the end. The
 file is closed after each line, so a crash loses none. An app that calls
 neither `tpk_heartbeat_start()` nor `tpk_heartbeat_record()` has no task
 and no file, and `tpk_heartbeat_frame()` is one add.
+
+**The least free heap.** With ESP-IDF v6.0.2 "least" counts from the reset.
+With v6.1 and later it counts from the first call of `tpk_heartbeat_start()`
+or `tpk_heartbeat_record()`, for internal RAM and for PSRAM: call one of them
+early in `app_main()`. What the app used and gave back before that call is not
+in it. v6.1 counts the pool of `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL` as
+empty from the start, so its own value is too low by that pool, 64 KB in the
+example. The heartbeat therefore starts the count again, once, with
+`heap_caps_monitor_local_minimum_free_size_start()`:
+
+- `heap_caps_get_minimum_free_size()` gives the repaired value in the whole
+  app from then on. An app without the heartbeat, or before it, must start the
+  count itself.
+- An app may start the count again itself, for one level. The heartbeat's
+  "least" then counts from there too.
+- After `heap_caps_monitor_local_minimum_free_size_stop()` the value is
+  ESP-IDF's own again, too low by the pool, until the app starts the count
+  again.
+- The first call of the heartbeat also ends what an app counted before it.
 
 ## The menu
 
