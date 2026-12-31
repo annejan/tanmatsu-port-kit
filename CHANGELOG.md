@@ -2,6 +2,17 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
+## 0.4.0
+
+- `tpk_audio_launcher_volume()`: the volume that the player set in the
+  launcher, for the speaker or for headphones. A game starts at it when the
+  player set none in the game.
+- After an update a port sounds as before. To take the launcher's volume it
+  calls `tpk_audio_set_volume(tpk_audio_launcher_volume())` before
+  `tpk_audio_start()`, in place of a fixed volume, and saves a volume of its
+  own only when the player changed it: README.md, "The volume at the start".
+  On a badge where nobody set a volume in the launcher that is 100.
+
 ## 0.3.1 (2026-12-30)
 
 - `tpk_menu`, `tpk_badge_hid`: a short press of a gamepad's button and a
