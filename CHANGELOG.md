@@ -2,7 +2,7 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
-## 0.4.0
+## 0.4.0 (2026-12-31)
 
 - `tpk_audio_launcher_volume()`: the volume that the player set in the
   launcher, for the speaker or for headphones. A game starts at it when the
