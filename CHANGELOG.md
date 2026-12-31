@@ -2,6 +2,15 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
+## 0.4.1 (unreleased)
+
+- The kit builds with ESP-IDF v6.1.1 without a warning: `tpk_display` uses the
+  new name of the panel's signal, `on_frame_buf_complete`, from v6.1 on. With
+  v6.0.2 nothing changes.
+- The example is built with ESP-IDF v6.1.1. An app of its size grows by 16 KB
+  in a release build and 26 KB in a debug build.
+- After an update nothing has to change in a port, with either version.
+
 ## 0.4.0 (2026-12-31)
 
 - `tpk_audio_launcher_volume()`: the volume that the player set in the

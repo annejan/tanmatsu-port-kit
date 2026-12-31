@@ -696,7 +696,7 @@ their own, named in their sections.
 
 ```
 cd examples/minimal
-echo /path/to/esp-idf-v6.0.2 > .IDF_PATH
+echo /path/to/esp-idf-v6.1.1 > .IDF_PATH
 make build                # debug
 make build RELEASE=1      # release
 make install && make run  # on the badge, over badgelink only
