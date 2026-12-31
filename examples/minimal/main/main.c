@@ -226,7 +226,7 @@ static void faults_test(void) {
     tpk_heartbeat_note("FAULTS the byte behind a full file buffer: %s", kept ? "passed" : "FAILED");
 
     // The sound starts again at volume 0, then gets its volume back
-    const int percent = tpk_audio_get_volume();
+    const int percent = tpk_audio_get_volume() > 0 ? tpk_audio_get_volume() : 20;  // (0 in the launcher)
     tpk_audio_stop();
     tpk_audio_set_volume(0);
     const esp_err_t started = tpk_audio_ring_start();
@@ -590,6 +590,9 @@ void app_main(void) {
 
     // Sound: start before the first frame, measure, then mix at that rate.
     tpk_start_step("sound");
+    const int volume = tpk_audio_launcher_volume();  // the example keeps no volume of its own
+    tpk_audio_set_volume(volume);
+    tpk_heartbeat_note("volume %d, as in the launcher", volume);
     if (tpk_audio_ring_start() != ESP_OK) {
         ESP_LOGE(TAG, "The sound did not start");
         leave();
