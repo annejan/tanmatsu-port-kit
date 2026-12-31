@@ -23,6 +23,7 @@ run() {
 }
 
 run tpk_audio test_audio.c
+run tpk_audio test_launcher_volume.c -I "$kit/components/tpk_audio/test/stubs"
 run tpk_sdlog test_sdlog.c
 run tpk_crashlog test_crashlog.c -I "$kit/components/tpk_crashlog/src" -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast
 run tpk_heartbeat test_heartbeat.c

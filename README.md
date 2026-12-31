@@ -96,7 +96,8 @@ have one. The licence texts are in `LICENSES/`. `reuse lint` passes.
   `tpk_audio_set_volume()`. The codec rate is `TPK_AUDIO_SAMPLE_RATE`. A
   start at volume 0 leaves the speaker's amplifier off until
   `tpk_audio_set_volume()` gets more than 0; `bsp_audio_set_volume()` does
-  not switch it on.
+  not switch it on. `tpk_audio_launcher_volume()` gives the volume that the
+  player set in the launcher ("The volume at the start").
 - `tpk_audio_ring`: `tpk_audio_ring_start()` and
   `tpk_audio_ring_measure_rate()`, which takes 1.2 s and returns the real
   rate. Then `tpk_audio_ring_write(samples, frames)` or `_mix(cb, frames)`,
@@ -175,6 +176,7 @@ an engine's `display_init` or `audio_start`.
 | `tpk_display/src/tpk_display.c`, `include/tpk_display.h` | tanmatsu-snes `components/snes/port/display.c`/`.h` (8a0f99a: stride, mailbox, refresh flip; descends from tanmatsu-duke3d 9bae467) | duke3d's pixel aspect (9bae467); the wait with a time limit, as in tanmatsu-supaplex (efae91c); statistics; the size goes through the mailbox with its picture (`tpk_display_present_async_sized()`, after ponycamp-demo-2027 `main/ppa_overlay.c`, 1fe6cdf), and the present task paints a buffer's letterbox when the picture's area changes; Kconfig task |
 | `tpk_display/src/tpk_panel_refresh.c`, `include/tpk_panel_refresh.h` | tanmatsu-snes `components/snes/port/panel_refresh.c`/`.h` (8a0f99a), which is tanmatsu-devilutionx `components/devilutionx/port/panel_refresh.c` (1e1e891) by way of tanmatsu-amiga (869ea44) | renamed. The `--wrap` is in the component's `CMakeLists.txt`. Without the signal, the flip falls back to the fixed 16.8 ms wait. |
 | `tpk_audio/src/tpk_audio.c`, `include/tpk_audio.h` | tanmatsu-duke3d `components/duke3d/port/audio.c`/`.h` (9bae467) | rate, block size and task from Kconfig |
+| `tpk_audio/src/tpk_audio_launcher.c` | written for the kit | the settings' names are those of the launcher's `nicolaielectronics/tanmatsu-settings` |
 | `tpk_audio_ring/src/tpk_audio_ring.c`, `include/tpk_audio_ring.h` | tanmatsu-snes `components/snes/port/snes_port.c` (803052a): the sound ring, `consumed_now()`, `measure_codec_rate()` | taken out of the emulator, so the mixer call became a copy or a callback |
 | `tpk_sdlog/src/tpk_sdlog.c`, `include/tpk_sdlog.h` | tanmatsu-duke3d `components/duke3d/port/sdlog.c`/`.h` (fcb608c) | fsync rule of tanmatsu-redalert `sdlog.c` (60c5825): marked unsynced after a write, synced on a warning, on stop, or 2 s after the last sync |
 | `tpk_crashlog/src/tpk_start.c`, `include/tpk_start.h` | tanmatsu-blakestone `main/start.c`/`.h` (b96f0a5) | names for the steps in place of numbers, a limit for each, the step's own task, the report through `tpk_crashlog` |
@@ -251,7 +253,8 @@ Each component's `idf_component.yml` lists its registry dependencies:
    Then `tpk_heartbeat_watch_stack()` for the game's task and
    `tpk_heartbeat_start()`. Call `tpk_heartbeat_frame()` from the present
    call.
-4. Start the audio before the first frame. For a game that makes sound each
+4. Set the volume ("The volume at the start"), then start the audio, before
+   the first frame. For a game that makes sound each
    frame, measure the rate and mix at the measured rate.
 5. Exit path: `tpk_crashlog_pause(true)`, `tpk_heartbeat_quit()`, stop the audio, call
    `tpk_display_present_wait_ms(500)`, stop USB (power off only when
@@ -292,6 +295,51 @@ A port whose `linker.lf` moves `.bss` to PSRAM must not move the audio
 buffers there. Check in `application.map` that `.bss.block` (`tpk_audio`)
 and `.bss.ring` (`tpk_audio_ring`) have an internal address (0x4ff…). In the
 example they do.
+
+## The volume at the start
+
+A game starts at the volume that the player set in the launcher. The
+launcher keeps two, for the speaker and for headphones;
+`tpk_audio_launcher_volume()` gives the one for what is plugged in. In
+`app_main()`, after `nvs_flash_init()` and `bsp_device_initialize()`:
+
+```c
+const int saved = my_settings_volume();  // -1: the player set none in this game
+tpk_audio_set_volume(saved >= 0 ? saved : tpk_audio_launcher_volume());
+...
+tpk_audio_start(fill);                   // it starts at that volume
+```
+
+The rules, the same for every port:
+
+1. A volume that the player set in the game wins, for the speaker and for
+   headphones. Without one the launcher's counts, and it is read again at each
+   start.
+2. A game saves its volume only when the player changed it there, with the
+   volume keys or in its menu. A settings file that is written for another
+   reason has "none" for the volume (leave the line out, or -1). Else the first
+   save makes the launcher's volume of that day the game's for good.
+3. A port whose older version saved its fixed volume without being asked takes
+   a saved value that is that fixed volume for "none", once.
+4. 0 is a volume: the player wants silence. It is not "no value", and no port
+   makes something else of it.
+5. No value in the launcher is `TPK_AUDIO_LAUNCHER_DEFAULT`, 100: what the
+   launcher plays at then. It had 50 up to its v0.2.6.
+6. A game never writes the launcher's volume.
+7. A test with nobody at the badge sets its own volume after this.
+
+The first call reads the flash chip. A task with its stack in PSRAM must not
+do that, so a game with such a task makes the first call in `app_main()`.
+Later calls do not read the flash chip: a game that hears the headphone plug
+(`BSP_INPUT_ACTION_TYPE_AUDIO_JACK`) calls it again there.
+
+The number is the same loudness as in the launcher, so nothing is converted.
+Both give it to `bsp_audio_set_volume()`, and every badge-bsp from 1.6.1 to
+2.2.1 makes 0.7 x 255 / 100 = 1.785 steps of the codec's register of a percent.
+The badge-bsp before 1.5.0, up to the launcher's v0.2.6, made 1.8 steps of it:
+at most one step of 0.5 dB apart. (Only 1.5.0 had no factor: 100 there is 38 dB
+more. No released launcher asks for it.) One percent is about 0.9 dB, so 60 is
+36 dB below 100.
 
 ## A run with nobody at the badge: the picture and the test record
 

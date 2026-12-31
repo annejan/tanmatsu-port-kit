@@ -33,6 +33,25 @@ void tpk_audio_stop(void);
 void tpk_audio_set_volume(int percent);
 int  tpk_audio_get_volume(void);
 
+/// What the launcher itself plays at while the player never set a volume there
+/// (since its v0.2.7; 50 before).
+#define TPK_AUDIO_LAUNCHER_DEFAULT 100
+
+/// The volume that the player set in the launcher for what is plugged in now,
+/// headphones or the speaker: the volume for a game to start with when the
+/// player has set none in the game. 0 is silence, not "no value"; without a
+/// value it is TPK_AUDIO_LAUNCHER_DEFAULT. It sets nothing itself:
+///
+///     tpk_audio_set_volume(saved >= 0 ? saved : tpk_audio_launcher_volume());
+///
+/// Make the first call in app_main(), after nvs_flash_init() and
+/// bsp_device_initialize(). It reads the flash chip, which a task with its
+/// stack in PSRAM must not do; there it logs an error and gives the default.
+/// Later calls read only the headphone jack, so they may come from any task,
+/// such as after a BSP_INPUT_ACTION_TYPE_AUDIO_JACK event. Not from an
+/// interrupt.
+int tpk_audio_launcher_volume(void);
+
 #ifdef __cplusplus
 }
 #endif

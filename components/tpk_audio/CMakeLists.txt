@@ -6,9 +6,11 @@
 idf_component_register(
 	SRCS
 		"src/tpk_audio.c"
+		"src/tpk_audio_launcher.c"
 	INCLUDE_DIRS
 		"include"
 	PRIV_REQUIRES
 		badge-bsp
 		esp_driver_i2s
+		nvs_flash
 )
