@@ -2,7 +2,7 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2026-12-31)
 
 - The kit builds with ESP-IDF v6.1.1 without a warning: `tpk_display` uses the
   new name of the panel's signal, `on_frame_buf_complete`, from v6.1 on. With
@@ -10,6 +10,9 @@ Versions are the git tags. What a port must do for an update is under each.
 - The example is built with ESP-IDF v6.1.1. An app of its size grows by 16 KB
   in a release build and 26 KB in a debug build.
 - After an update nothing has to change in a port, with either version.
+- On the badge with v6.1.1: the example's own tests for the record, the faults,
+  the rasteriser, the picture sizes, a crash and a stall passed, at 60 pictures
+  a second. With v6.0.2 this version was built, not run.
 
 ## 0.4.0 (2026-12-31)
 
