@@ -20,16 +20,27 @@
 //
 // Below chip revision 3, which the badge builds for, on_refresh_done comes
 // from the DMA interrupt that restarts the refresh with the buffer selected
-// last (ESP-IDF v6.0.2 components/esp_lcd/dsi/esp_lcd_panel_dpi.c).
+// last (ESP-IDF v6.0.2 components/esp_lcd/dsi/esp_lcd_panel_dpi.c). ESP-IDF
+// v6.1 calls it on_frame_buf_complete, at the same place, and keeps the old
+// name for the same field.
 
 #include "tpk_panel_refresh.h"
 
 #include "esp_attr.h"
+#include "esp_idf_version.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 1, 0)
+#define REFRESH_CALLBACK on_frame_buf_complete
+typedef esp_lcd_dpi_panel_frame_buf_complete_cb_t refresh_cb_t;
+#else
+#define REFRESH_CALLBACK on_refresh_done
+typedef esp_lcd_dpi_panel_refresh_done_cb_t refresh_cb_t;
+#endif
 
 static char const TAG[] = "tpk_panel_refresh";
 
@@ -39,7 +50,7 @@ esp_err_t __real_esp_lcd_dpi_panel_register_event_callbacks(esp_lcd_panel_handle
 
 // Read by the trampolines in interrupt context: keep in internal RAM.
 static DRAM_ATTR esp_lcd_dpi_panel_color_trans_done_cb_t bsp_color_trans_done;
-static DRAM_ATTR esp_lcd_dpi_panel_refresh_done_cb_t     bsp_refresh_done;
+static DRAM_ATTR refresh_cb_t                            bsp_refresh_done;
 static DRAM_ATTR void*                                   bsp_ctx;
 static DRAM_ATTR SemaphoreHandle_t                       refresh_sem;
 static StaticSemaphore_t                                 refresh_sem_buffer;
@@ -94,11 +105,11 @@ esp_err_t __wrap_esp_lcd_dpi_panel_register_event_callbacks(esp_lcd_panel_handle
         refresh_sem = xSemaphoreCreateBinaryStatic(&refresh_sem_buffer);
     }
     bsp_color_trans_done = cbs != NULL ? cbs->on_color_trans_done : NULL;
-    bsp_refresh_done     = cbs != NULL ? cbs->on_refresh_done : NULL;
+    bsp_refresh_done     = cbs != NULL ? cbs->REFRESH_CALLBACK : NULL;
     bsp_ctx              = user_ctx;
     const esp_lcd_dpi_panel_event_callbacks_t ours = {
         .on_color_trans_done = trampoline_color_trans_done,
-        .on_refresh_done     = trampoline_refresh_done,
+        .REFRESH_CALLBACK    = trampoline_refresh_done,
     };
     esp_err_t res = __real_esp_lcd_dpi_panel_register_event_callbacks(panel, &ours, NULL);
     if (res != ESP_OK) {
