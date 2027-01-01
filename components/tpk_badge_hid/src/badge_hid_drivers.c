@@ -46,11 +46,12 @@ typedef struct {
 #define R4     (1u << 14)
 
 /// The numbering Linux and Android name. SDL's Stadia driver (SDL_hidapi_stadia.c) reads the same
-/// bits under the same names. The Stadia has no 9 and 10: its triggers press 19 and 20, and 17 and
-/// 18 are its Assistant and Capture buttons.
+/// bits under the same names, but leaves out the triggers' buttons. The Stadia has no 9 and 10: its
+/// left trigger presses 20 and its right one 19 (reports of a real one, test/test_numbering.c). 17
+/// and 18 are its Assistant and Capture buttons.
 static const button_name_t standard_names[] = {
     {1, A},       {2, B},       {4, X},   {5, Y},   {7, L1},   {8, R1},   {9, L2},   {10, R2},  {11, SELECT},
-    {12, START},  {13, HOME},   {14, L3}, {15, R3}, {17, L4},  {18, R4},  {19, L2},  {20, R2},
+    {12, START},  {13, HOME},   {14, L3}, {15, R3}, {17, L4},  {18, R4},  {19, R2},  {20, L2},
 };
 
 /// DualShock 4 and DualSense, as their descriptors number the buttons. 14 is the touchpad click

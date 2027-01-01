@@ -2,6 +2,17 @@
 
 Versions are the git tags. What a port must do for an update is under each.
 
+## 0.4.3 (2027-01-01)
+
+- `tpk_badge_hid`: on a Stadia controller each trigger also pressed the other
+  one. It sends a trigger as an axis and as a button, and buttons 19 and 20 had
+  each other's names: the left trigger presses 20, the right one 19. Found by
+  hand in a port where one trigger fires and the other jumps. The test now has
+  the descriptor and reports of a real controller. Nothing changes for
+  controllers that do not use buttons 19 and 20.
+- After an update nothing has to change in a port. A port with its own copy of
+  `badge_hid_drivers.c` needs the same change in `standard_names`.
+
 ## 0.4.2 (2026-12-31)
 
 - `tpk_heartbeat`: with ESP-IDF v6.1 and later the "least" free internal RAM
